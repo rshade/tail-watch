@@ -682,6 +682,27 @@ func TestStatsReaderHTTPStatus(t *testing.T) {
 	}
 }
 
+// A quoted summary or histogram name after a line of another metric makes the
+// Prometheus parser write to a nil map. The panic would end the collector.
+func TestStatsReaderParserPanic(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"summary", "histogram"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			body := "# TYPE node_x " + kind + "\nnode_y 1\n{\"node_x\",a=\"b\"} 1\n"
+			ln := serveStats(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, body)
+			}))
+			target := statsTarget(t, "nas", "10.20.0.50", "node_exporter")
+			r := testReader(dialingEnv(dialListener(ln, nil)), nil, []Target{target}, nil)
+			r.round(context.Background())
+			if reason, _ := reasonOf(t, r, "nas", "host"); reason != statsReasonNotMetrics {
+				t.Fatalf("reason %q", reason)
+			}
+		})
+	}
+}
+
 func TestStatsReaderNotMetrics(t *testing.T) {
 	t.Parallel()
 	bodies := []string{

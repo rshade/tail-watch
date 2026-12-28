@@ -56,6 +56,9 @@ type app struct {
 	// stats reads configured exporters while the UI is on. It stays nil
 	// when the UI is off, for --once, and when no target lists stats.
 	stats *statsReader //exhaustruct:optional
+	// history keeps recent runs and readings while the UI is on. It stays nil
+	// when the UI is off and for --once.
+	history *historyStore //exhaustruct:optional
 	// dynamic holds the entries read from targets.json when the UI is on.
 	dynamic []dynamicTarget
 	// uiRoutes holds the entries read from routes.json when the UI is on.
@@ -636,6 +639,7 @@ func (a *app) runServer() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	p := prober.New().WithSpread(true).WithMetricNamespace("tailwatch")
+	a.startHistory()
 	probes := a.schedule(ctx, p)
 	a.startStats(ctx)
 	if hb := a.cfg.Heartbeat; hb != nil {
@@ -643,7 +647,7 @@ func (a *app) runServer() int {
 		go beat.run(ctx)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/", accessLogged(a.log, p.StatusHandler(prober.WithTitle("tail-watch"))))
+	a.mountStatusPage(mux, accessLogged(a.log, p.StatusHandler(prober.WithTitle("tail-watch"))))
 	mux.Handle("/metrics", promhttp.Handler())
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -687,6 +691,20 @@ func (a *app) runServer() int {
 	return 0
 }
 
+// mountStatusPage serves the prober's own page at /debug/probes. It is also the
+// root page while the UI is off. With the UI on the root redirects there, and
+// the browser carries the fragment along, so an alert's /#<name> link opens
+// that monitor. The redirect is temporary because the UI can be turned off.
+func (a *app) mountStatusPage(mux *http.ServeMux, page http.Handler) {
+	page = statusPageHeaders(page)
+	mux.Handle(statusPagePath, page)
+	if !a.ui {
+		mux.Handle("/", page)
+		return
+	}
+	mux.Handle("GET /{$}", http.RedirectHandler("/ui/", http.StatusFound))
+}
+
 // mountMonitorUI serves the monitor API when the UI is on. When it is off,
 // /ui/ and /api/v1/ answer 404 explicitly, since "/" would otherwise catch them.
 func (a *app) mountMonitorUI(mux *http.ServeMux) {
@@ -709,6 +727,7 @@ func (a *app) mountMonitorUI(mux *http.ServeMux) {
 		mgr.published = &a.notify.routes
 	}
 	mgr.stats = a.stats
+	mgr.history = a.history
 	a.installCallerResolver(mgr)
 	mgr.routes(mux)
 	mux.Handle("/ui/", uiHandler())
@@ -777,7 +796,18 @@ func (a *app) startStats(ctx context.Context) {
 	}, func(c context.Context) (*ipnstate.Status, error) {
 		return a.env.LocalClient().Status(c)
 	})
+	a.stats.record = a.history.addReading
 	go a.stats.run(ctx)
+}
+
+// startHistory keeps recent results while the UI is on. It runs before the
+// first check is scheduled, so no run is missed.
+func (a *app) startHistory() {
+	if a == nil || a.once || !a.ui {
+		return
+	}
+	a.history = newHistoryStore(a.clock)
+	a.pub.add(a.history)
 }
 
 // localOnlyIdentity sets the payload identity from the hostname and logs it.
@@ -969,6 +999,9 @@ func (r *runtimeRegistry) AddTarget(t *Target) error {
 	}
 	r.byName[t.Name] = t
 	r.mu.Unlock()
+	if r.app != nil {
+		r.app.history.register(t)
+	}
 	if r.start == nil {
 		return nil
 	}
@@ -1027,6 +1060,9 @@ func (r *runtimeRegistry) RemoveTarget(name string) error {
 	r.mu.Unlock()
 	if dynamic && r.app != nil && r.app.class != nil {
 		r.app.class.RemoveConfigured(context.Background(), name)
+	}
+	if r.app != nil {
+		r.app.history.forget(name)
 	}
 	r.mu.Lock()
 	stops := r.probes[name]

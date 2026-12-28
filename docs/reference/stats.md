@@ -9,7 +9,8 @@ exporters, try other ports, or install anything. A reading, a missing figure,
 or a failed read does not change alert state, open or close an incident, send
 an event, or run a check.
 
-Readings are kept in memory: at most the last two scrapes of each source.
+Readings are kept in memory: the last two scrapes of each source, and the
+numeric figures of the last 30 minutes, at most 120 readings per target.
 They are not written to `collector.state_dir`, not exported on `/metrics`,
 and not put in an event. A restart shows nothing from before it, and rates
 appear on the second reading.
@@ -52,6 +53,8 @@ An empty object means nothing has been stored. The field is omitted from
 `GET /api/v1/targets` when the target lists no sources; otherwise `stats` is
 the configured text, such as `node_exporter:9101`. A viewer can read the
 endpoint. The UI must be on; otherwise the path is `404`.
+`GET /api/v1/targets/{name}/history` returns the figures of the last 30
+minutes. See [HTTP endpoints](cli.md#http-endpoints).
 
 A rate key whose value is JSON `null` is waiting: the counter is known, and
 there are not yet two readings, or a matching counter decreased (a reset).
@@ -123,7 +126,7 @@ reading, so rates wait one interval.
 | `error` | When |
 | --- | --- |
 | `timeout` | The read exceeded 5 seconds, including a grant that drops the packets. |
-| `refused` | The connection was refused. The web client is off until `tailscale set --webclient`. |
+| `refused` | The connection was refused: `node_exporter` is not running on that port, or the web client is off until `tailscale set --webclient`. |
 | `unreachable` | The dial failed for another reason. |
 | `unresolved` | The name did not resolve. |
 | `not_tailscale` | `tailscale` resolved to an address that is not a Tailscale IP. Nothing is dialed. |
@@ -132,7 +135,8 @@ reading, so rates wait one interval.
 | `not_metrics` | The body is not Prometheus text, or it has no `node_` series (`node_exporter`) or no `tailscaled_` series (`tailscale`). |
 
 The UI shows one emphasized sentence. `timeout` includes the grant hint.
-`refused` includes `tailscale set --webclient`. `http_status` prefixes the
+`refused` names `node_exporter` for Host, and `tailscale set --webclient` for
+Tailscale. `http_status` prefixes the
 detail, for example `Host unavailable: HTTP 302. The exporter returned an
 HTTP error.`
 
@@ -144,14 +148,23 @@ change of `detail` alone is not a new reason. Both lines carry `target` and
 least one target listing `stats`, startup logs one warning and reads
 nothing: `stats are configured but the UI is off; not reading them`.
 
-## How the page shows a figure
+## How the UI shows a figure
 
-The **Stats** row has up to three lines, Node, Host and Tailscale. A line
-with nothing to show is left out. A waiting rate renders as `…`. A percent
-at or above 90 is marked down, and at or above 75 is marked quiet; the number
-is always in the text. These are emphasized: ACL drops and send errors above
-zero, health warnings above zero, IP forwarding off while the node has a
-primary route, unapproved routes (`advertised_routes` greater than
+The monitor list has a **Stats** column. It shows CPU, memory and disk for a
+target with Host figures, traffic for one with Tailscale figures, and says so
+when a source could not be read. When another figure is emphasized, the most
+severe one is named, with a count of the rest.
+
+The monitor's page lists every figure under Node, Host and Tailscale. An
+absent figure is left out, and so are the subnet routes of a node that
+advertises none. A waiting rate renders as `…`. A figure that is a single
+rate, percent or count also shows its highest value and a trend over the last
+30 minutes, with a gap where a reading is missing.
+
+An emphasized figure moves to **Needs attention**, most severe first. A
+percent at or above 90 is marked down, and at or above 75 is marked quiet; the
+number is always in the text. These are also emphasized: ACL drops and send
+errors above zero, health warnings above zero, IP forwarding off while the
+node has a primary route, unapproved routes (`advertised_routes` greater than
 `approved_routes`), and a key expiry within 14 days, including one already
-past. The row stays open across updates and does not rebuild the monitor
-list. Text from a reading is inserted as text, not as HTML.
+past. Text from a reading is inserted as text, not as HTML.

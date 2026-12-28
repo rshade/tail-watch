@@ -60,14 +60,27 @@ Phase 2 of the original design, ordered by value to an operator who already runs
   targets and routes from `targets.json` and `routes.json` as Git-ready YAML without
   ever exporting resolved secret values [S]
 - [x] Target stats: current host and tailscaled readings beside a monitor, from
-  `node_exporter` and the node's web client. No history, no graphs, and no
-  alerts on a reading. OpenSpec change `add-target-stats` [M]
+  `node_exporter` and the node's web client. No alerts on a reading. OpenSpec
+  change `add-target-stats` [M]
+- [x] Monitor page: one page per monitor with its checks, its figures and 30 minutes of
+  in-memory history, opened by alert links. OpenSpec change
+  `add-monitor-detail-page` [M]
+- [ ] Configurable history window, kept across a restart in a small, fast, lightweight
+  storage engine. The window stays short and about one monitor. The design must
+  justify the engine under the dependency rule [M]
 - [ ] Time-bounded maintenance silences: local, `WhoIs`-audited, `editor`-gated
   per-target silences (`POST /api/v1/silences`, UI mute control, persisted in
   `state_dir`) with mandatory expiry and alert-on-expiry if still down. Strictly
   collector-local; multi-collector silences stay in Alertmanager [M]
 
 ### Dogfooding Tailscale
+
+Gaps to report to Tailscale, found in `tailscale.com/prober`:
+
+- The status page loads an unpinned script from a public CDN (`sortable.min.js` at
+  `@latest`). tail-watch blocks it with a `Content-Security-Policy` header on
+  `/debug/probes`, a workaround to remove when the page stops asking for it.
+- The page's median latency is taken from an unsorted list.
 
 Items that use more of Tailscale's own features, per the "Dogfooding Tailscale" section of
 [CONTEXT.md](CONTEXT.md).
@@ -165,8 +178,8 @@ Phase 3 and deferred ideas.
 From [CONTEXT.md](CONTEXT.md). An item that crosses one needs that boundary revisited
 first.
 
-- Not an NMS: up or down, plus current readings from exporters the operator
-  already runs. No history, graphs, alerts on those readings, agents, or SNMP.
+- Shows enough about one monitor to help answer its alert. Dashboards and long-term
+  history belong to tools like Grafana.
 - No changes to tailscaled or the control server.
 - No shared state between collectors.
 - Secrets only in `*_env` / `*_file` keys (and `*_setec`);

@@ -44,9 +44,10 @@ func TestUIServedPeerPicker(t *testing.T) {
 			t.Errorf("index.html missing %s", want)
 		}
 	}
-	js := get("/ui/app.js")
-	if strings.Contains(js, "innerHTML") {
-		t.Error("app.js uses innerHTML; peer names must only ever become text")
+	for _, script := range []string{"app.js", "detail.js", "lib.js"} {
+		if strings.Contains(get("/ui/"+script), "innerHTML") {
+			t.Errorf("%s uses innerHTML; names and exporter text must only ever become text", script)
+		}
 	}
 }
 
@@ -59,7 +60,7 @@ func TestAuthorizationLeavesOpenEndpoints(t *testing.T) {
 	e.mgr.authz = roleResolver(ident(nil, errors.New("tailscaled down")), "", true)
 	e.mgr.authorize = e.mgr.authorizeRequest
 	mux := http.NewServeMux()
-	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	mux.Handle(statusPagePath, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "status page")
 	}))
 	mux.Handle("/metrics", promhttp.HandlerFor(prometheus.NewRegistry(), promhttp.HandlerOpts{}))
@@ -71,7 +72,7 @@ func TestAuthorizationLeavesOpenEndpoints(t *testing.T) {
 	e.mgr.routes(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	for _, path := range []string{"/", "/metrics", "/healthz", "/ui/"} {
+	for _, path := range []string{statusPagePath, "/metrics", "/healthz", "/ui/"} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
 		if err != nil {
 			t.Fatal(err)

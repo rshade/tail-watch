@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -125,5 +128,45 @@ targets:
 	}
 	if strings.Contains(errOut, `"listening"`) || strings.Contains(errOut, "write API") {
 		t.Fatalf("--once started a server: %s", errOut)
+	}
+}
+
+func TestStatusPageAndRoot(t *testing.T) {
+	t.Parallel()
+	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "status page") })
+	tests := []struct {
+		name     string
+		ui       bool
+		method   string
+		path     string
+		code     int
+		location string
+	}{
+		{"off root", false, http.MethodGet, "/", http.StatusOK, ""},
+		{"off debug", false, http.MethodGet, "/debug/probes", http.StatusOK, ""},
+		{"on root", true, http.MethodGet, "/", http.StatusFound, "/ui/"},
+		{"on root head", true, http.MethodHead, "/", http.StatusFound, "/ui/"},
+		{"on debug", true, http.MethodGet, "/debug/probes", http.StatusOK, ""},
+		{"on unknown", true, http.MethodGet, "/no-such-page", http.StatusNotFound, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			a := new(app)
+			a.ui = tt.ui
+			mux := http.NewServeMux()
+			a.mountStatusPage(mux, page)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil))
+			if rec.Code != tt.code || rec.Header().Get("Location") != tt.location {
+				t.Fatalf("%d to %q", rec.Code, rec.Header().Get("Location"))
+			}
+			if tt.code != http.StatusOK {
+				return
+			}
+			if rec.Body.String() != "status page" || rec.Header().Get("Content-Security-Policy") != statusPageCSP {
+				t.Fatalf("body %q headers %v", rec.Body, rec.Header())
+			}
+		})
 	}
 }

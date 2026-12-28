@@ -1265,13 +1265,13 @@ func TestMountMonitorUI(t *testing.T) {
 		a := new(app)
 		a.listen, a.log = "127.0.0.1:9109", slog.New(slog.NewJSONHandler(&logs, nil))
 		mux := http.NewServeMux()
-		mux.Handle("/", status)
+		a.mountStatusPage(mux, status)
 		a.mountMonitorUI(mux)
 		for _, r := range []struct{ method, path string }{
 			{"GET", "/ui/"}, {"GET", "/api/v1/targets"}, {"POST", "/api/v1/targets"},
 			{"POST", "/api/v1/probe"}, {"GET", "/api/v1/peers"}, {"GET", "/ui/app.js"},
 			{"GET", "/api/v1/routes"}, {"POST", "/api/v1/routes"},
-			{"GET", "/api/v1/stats"},
+			{"GET", "/api/v1/stats"}, {"GET", "/api/v1/summary"}, {"GET", "/api/v1/targets/nyc-nas/history"},
 			{"PUT", "/api/v1/routes/db-team"}, {"DELETE", "/api/v1/routes/db-team"},
 			{"GET", "/api/v1/sinks"}, {"POST", "/api/v1/route-preview"},
 		} {
@@ -1292,12 +1292,12 @@ func TestMountMonitorUI(t *testing.T) {
 		var logs bytes.Buffer
 		a := uiApp(e, "0.0.0.0:9109", slog.New(slog.NewJSONHandler(&logs, nil)))
 		mux := http.NewServeMux()
-		mux.Handle("/", status)
+		a.mountStatusPage(mux, status)
 		a.mountMonitorUI(mux)
 		if code, _ := get(t, mux, "GET", "/api/v1/targets"); code != 200 {
 			t.Fatalf("list: %d", code)
 		}
-		if code, body := get(t, mux, "GET", "/"); code != 200 || body != "status page" {
+		if code, body := get(t, mux, "GET", statusPagePath); code != 200 || body != "status page" {
 			t.Fatalf("status page: %d %s", code, body)
 		}
 		out := logs.String()
@@ -1346,17 +1346,20 @@ func TestUIServedWithSameOriginPolicy(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(html, "<title>tail-watch monitors</title>") {
 		t.Fatalf("index: %d", resp.StatusCode)
 	}
-	for _, path := range []string{"/ui/", "/ui/app.js", "/ui/style.css"} {
+	for _, path := range []string{"/ui/", "/ui/app.js", "/ui/lib.js", "/ui/detail.js", "/ui/style.css"} {
 		r, _ := fetch(path)
 		csp := r.Header.Get("Content-Security-Policy")
 		if r.StatusCode != http.StatusOK || !strings.Contains(csp, "default-src 'self'") {
 			t.Errorf("%s: %d csp %q", path, r.StatusCode, csp)
 		}
 	}
-	_, js := fetch("/ui/app.js")
 	_, css := fetch("/ui/style.css")
-	if strings.Contains(js, "http://") || strings.Contains(js, "https://") {
-		t.Error("app.js names another origin")
+	for _, script := range []string{"app.js", "lib.js", "detail.js"} {
+		_, js := fetch("/ui/" + script)
+		js = strings.ReplaceAll(js, `"http://www.w3.org/2000/svg"`, "") // A namespace, never fetched.
+		if strings.Contains(js, "http://") || strings.Contains(js, "https://") {
+			t.Errorf("%s names another origin", script)
+		}
 	}
 	if strings.Contains(css, "@import") || strings.Contains(css, "url(") {
 		t.Error("style.css loads another resource")

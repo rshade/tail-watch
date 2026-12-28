@@ -40,7 +40,9 @@ print to stderr and exit 1; log lines are JSON on stderr.
 | `stats are configured but the UI is off; not reading them` (a warning) | A target lists `stats` and the UI is off, including under `--once` | Turn the UI on, or remove `stats`. Nothing is read until the UI is on. See [Stats](../reference/stats.md) |
 | `stats is not valid in local-only mode` | `collector.local_only: true` and a target lists `stats` | Remove `stats`. Local-only mode has no UI. See [Local-only mode](../reference/config.md#local-only-mode) |
 | `tailscale stats require the node's Tailscale address` | `stats` lists `tailscale` on `network: local` or on a literal non-Tailscale IP | Use the node's Tailscale IP or MagicDNS name, or list only `node_exporter`. See [Stats](../reference/stats.md) |
-| `stats source unavailable` (a warning, `target`, `source`, `reason`) | A listed exporter could not be read, or the reason changed. A repeat of the same reason is not logged again | Read `reason`. `timeout` is often a missing grant; `refused` on `tailscale` means the web client is off (`tailscale set --webclient`). The monitor's alert state does not change. See [Stats](../reference/stats.md) |
+| `stats source unavailable` (a warning, `target`, `source`, `reason`) | A listed exporter could not be read, or the reason changed. A repeat of the same reason is not logged again | Read `reason`. `timeout` is often a missing grant; `refused` on `node_exporter` means it is not running on that port, and on `tailscale` that the web client is off (`tailscale set --webclient`). The monitor's alert state does not change. See [Stats](../reference/stats.md) |
+| `/` opens the monitor UI and not the status page | The UI is on, so `/` redirects to `/ui/` | Open `/debug/probes`. See [HTTP endpoints](../reference/cli.md#http-endpoints) |
+| The columns on `/debug/probes` do not sort | The page asks a public CDN for its sorting script, and tail-watch blocks scripts there | Nothing. Use the monitor UI to look at one monitor |
 | `stats source recovered` (informational) | A source that was failing was read again | Nothing. Rates wait until the next reading |
 
 ## Check failures

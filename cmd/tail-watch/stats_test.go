@@ -1340,15 +1340,19 @@ targets:
 `)
 	ln := serveStats(t, http.HandlerFunc(statsHandler))
 	a := uiApp(e, "127.0.0.1:9109", slog.New(slog.DiscardHandler))
-	a.env = dialingEnv(dialListener(ln, nil))
+	a.env, a.pub = dialingEnv(dialListener(ln, nil)), newPublisher()
+	a.startHistory()
+	a.history.register(e.registered("lan"))
 	a.startStats(t.Context())
 	mux := http.NewServeMux()
 	a.mountMonitorUI(mux)
-	eventually(t, func() bool {
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/stats", nil))
-		return strings.Contains(rec.Body.String(), `"mem_percent":75`)
-	})
+	for _, path := range []string{"/api/v1/stats", "/api/v1/targets/lan/history"} {
+		eventually(t, func() bool {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+			return strings.Contains(rec.Body.String(), `"mem_percent":75`)
+		})
+	}
 }
 
 // TestStatsDialHasDeadline guards against a dropped SYN outliving its read:

@@ -105,8 +105,8 @@ You do not need `--accept-app-caps` on `serve`. That flag copies the
 capability into a request header. tail-watch does not read the header. It
 asks tailscaled. The flag is unnecessary and harmless.
 
-`/metrics`, `/healthz`, the status page and the files under `/ui/` are not
-checked. A network grant that can open the UI can also scrape metrics.
+`/metrics`, `/healthz`, the status page at `/debug/probes` and the files under
+`/ui/` are not checked. A network grant that can open the UI can also scrape metrics.
 
 ## See the caller's role
 

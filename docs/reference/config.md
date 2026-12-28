@@ -421,7 +421,7 @@ secret, requests are unsigned and the collector logs a warning at startup. See
 | Key | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `mention_on_page` | string | no | empty | Text prepended to a `target.down` of severity `page`, such as `<!subteam^S0123ABC>`. |
-| `status_url` | string | no | empty | Base URL. Each target line links to `<status_url>/#<target>`. |
+| `status_url` | string | no | empty | Base URL. Each target line links to `<status_url>/#<target>`, which opens the monitor's page when the UI is on. |
 
 A `slack` sink rejects `batch`, `max_batch`, `secret_env`, `secret_file`,
 `secret_setec`, `headers_env`, and `headers_setec`. A `webhook` sink rejects
@@ -431,7 +431,7 @@ A `slack` sink rejects `batch`, `max_batch`, `secret_env`, `secret_file`,
 
 | Key | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `status_url` | string | no | empty | Base URL. Each target's name links to `<status_url>/#<target>`. |
+| `status_url` | string | no | empty | Base URL. Each target's name links to `<status_url>/#<target>`, which opens the monitor's page when the UI is on. |
 
 A `teams` sink rejects `batch`, `max_batch`, `secret_env`, `secret_file`,
 `secret_setec`, `headers_env`, `headers_setec`, and `mention_on_page`. A
@@ -446,7 +446,7 @@ route's `mention` is not printed on a Teams card. See
 | `routing_key_file` | string | one of `routing_key_env`, `routing_key_file`, `routing_key_setec` | | File holding the integration key. |
 | `routing_key_setec` | string | one of `routing_key_env`, `routing_key_file`, `routing_key_setec` | | setec secret name holding the integration key. |
 | `region` | string | no | `us` | `us` or `eu`. Selects `events.pagerduty.com` or `events.eu.pagerduty.com`. |
-| `status_url` | string | no | empty | Base URL. The trigger links to `<status_url>/#<target>`. |
+| `status_url` | string | no | empty | Base URL. The trigger links to `<status_url>/#<target>`, which opens the monitor's page when the UI is on. |
 
 A `pagerduty` sink rejects every `url_*`, `secret_*` and `headers_*` key, and
 `batch`, `max_batch`, `group_wait` and `mention_on_page`. Other sink types

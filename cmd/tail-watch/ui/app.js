@@ -1,3 +1,12 @@
+import {
+  $, $$, api, app, badge, blockedMessage, canWrite, cell, denialMessage, downNotifiesNoOne, el, entryOf, hasStats,
+  previewWords, repaint, roleLabel, routeOptionLabel, routingChoice, routingPayload, routingText, silenceNote,
+  silencePayload,
+} from "./lib.js";
+import {
+  connectDetail, hideTip, monitorFromHash, monitorHash, paintDetail, paintSummary, refreshHistory,
+} from "./detail.js";
+
 const POLL_MS = 5000;
 const REACHABILITY = ["icmp", "tsping"];
 const PREVIEW_MS = 300;
@@ -6,276 +15,6 @@ const FIELDS = [
   "interval", "timeout", "fail_threshold", "recover_threshold", "flap_limit", "flap_window",
 ];
 const INT_FIELDS = new Set(["fail_threshold", "recover_threshold", "flap_limit"]);
-
-const $ = (selector, root = document) => root.querySelector(selector);
-const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-
-const app = {
-  monitors: [], routes: [], sinks: [], signature: "", editing: null, deleting: null, probeSave: null,
-  lastOk: true, peers: [], pickedName: "", checks: [], routingGen: 0, routingTouched: false,
-  previewGen: 0, previewTimer: 0, routeEditing: null, routeDeleting: null, me: null,
-  silencing: null, stats: null, statsFailed: false,
-};
-
-async function api(method, path, body) {
-  const res = await fetch(path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data = null;
-  if (res.status !== 204) {
-    try {
-      data = await res.json();
-    } catch {
-      data = null;
-    }
-  }
-  return { status: res.status, ok: res.ok, data };
-}
-
-// --- role: pure, no DOM; ui_role_test.go runs this block ---
-function canWrite(me) {
-  if (!me) return false;
-  if (me.authorization === false) return true;
-  return me.role === "editor";
-}
-
-function roleLabel(me) {
-  if (!me) return "";
-  const who = me.user || me.node || "";
-  if (!me.role) return who;
-  return who ? `${who} · ${me.role}` : me.role;
-}
-
-function blockedMessage(me) {
-  if (me && me.identified === false) {
-    return "tail-watch could not identify you. Open it through its Tailscale Service address, not the collector's IP and port.";
-  }
-  return "The tailnet policy has not granted this user a role.";
-}
-
-function denialMessage(status, body) {
-  if (status !== 403) return "";
-  const errors = body && Array.isArray(body.errors) ? body.errors : [];
-  if (errors.length > 0) return errors.join(" ");
-  return "The tailnet policy refused this request.";
-}
-// --- end role ---
-
-// --- stats: pure, no DOM; ui_stats_test.go runs this block ---
-const STATS_METER_QUIET = 75;
-const STATS_METER_DOWN = 90;
-const STATS_KEY_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
-const STATS_REASONS = {
-  timeout: "timed out. Check the tailnet policy grant for this port.",
-  refused: "connection refused. Check that the exporter is running, or run tailscale set --webclient.",
-  unreachable: "the host could not be reached.",
-  unresolved: "the name did not resolve.",
-  not_tailscale: "the address is not a Tailscale IP.",
-  http_status: "The exporter returned an HTTP error.",
-  too_large: "the response was too large to read.",
-  not_metrics: "the response was not Prometheus metrics from this exporter.",
-};
-
-function hasStats(monitor) {
-  return Boolean(monitor && Array.isArray(monitor.stats) && monitor.stats.length > 0);
-}
-
-function statsPart(text, emphasis, meter, tone) {
-  return {
-    text: String(text),
-    emphasis: Boolean(emphasis),
-    meter: typeof meter === "number" ? meter : null,
-    tone: tone || "",
-  };
-}
-
-function statsNow(now) {
-  if (now instanceof Date) return now.getTime();
-  if (typeof now === "number") return now;
-  return Date.now();
-}
-
-function formatNum(n) {
-  if (typeof n !== "number" || !Number.isFinite(n)) return "";
-  const text = (Math.round(n * 10) / 10).toFixed(1);
-  return text.endsWith(".0") ? text.slice(0, -2) : text;
-}
-
-function meterTone(pct) {
-  if (typeof pct !== "number") return "";
-  if (pct >= STATS_METER_DOWN) return "down";
-  if (pct >= STATS_METER_QUIET) return "quiet";
-  return "";
-}
-
-function formatBits(n) {
-  const abs = Math.abs(n);
-  if (abs >= 1e9) return `${formatNum(n / 1e9)} Gbps`;
-  if (abs >= 1e6) return `${formatNum(n / 1e6)} Mbps`;
-  if (abs >= 1e3) return `${formatNum(n / 1e3)} kbps`;
-  return `${formatNum(n)} bps`;
-}
-
-function formatUptime(secs) {
-  const s = Math.max(0, Math.floor(secs));
-  const days = Math.floor(s / 86400);
-  const hours = Math.floor((s % 86400) / 3600);
-  const minutes = Math.floor((s % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  if (minutes > 0) return `${minutes}m`;
-  return `${s}s`;
-}
-
-function presentPart(source, key, build) {
-  if (!source || !Object.hasOwn(source, key)) return null;
-  return build(source[key]);
-}
-
-function percentPart(label, value) {
-  if (value === null) return statsPart(`${label} …`, false);
-  if (typeof value !== "number") return null;
-  return statsPart(`${label} ${formatNum(value)}%`, false, value, meterTone(value));
-}
-
-function bitsPart(label, value) {
-  if (value === null) return statsPart(`${label} …`, false);
-  if (typeof value !== "number") return null;
-  return statsPart(`${label} ${formatBits(value)}`, false);
-}
-
-function countPart(label, value) {
-  if (value === null) return statsPart(`${label} …`, false);
-  if (typeof value !== "number") return null;
-  const text = value > 0 && value < 0.1 ? "<0.1" : formatNum(value);
-  return statsPart(`${label} ${text}/s`, value > 0);
-}
-
-function gaugePart(label, value, emphasizeAboveZero) {
-  if (value === null) return statsPart(`${label} …`, false);
-  if (typeof value !== "number") return null;
-  return statsPart(`${label} ${formatNum(value)}`, emphasizeAboveZero && value > 0);
-}
-
-function statsReason(title, fail) {
-  const code = fail && fail.error;
-  let why = STATS_REASONS[code] || "it could not be read.";
-  if (code === "http_status" && fail.detail) why = `${fail.detail}. ${why}`;
-  return `${title} unavailable: ${why}`;
-}
-
-function forwardingPart(host, node) {
-  if (typeof host.ip_forwarding !== "boolean") return null;
-  const primary = Boolean(node && Array.isArray(node.primary_routes) && node.primary_routes.length > 0);
-  const off = host.ip_forwarding === false;
-  return statsPart(off ? "IP forwarding off" : "IP forwarding on", off && primary);
-}
-
-function hostParts(host, node) {
-  return [
-    presentPart(host, "cpu_percent", (value) => percentPart("CPU", value)),
-    presentPart(host, "mem_percent", (value) => percentPart("memory", value)),
-    presentPart(host, "disk_percent", (value) => percentPart("disk", value)),
-    presentPart(host, "uptime_secs", (value) => (
-      value === null ? statsPart("uptime …", false) : typeof value === "number" ? statsPart(`uptime ${formatUptime(value)}`, false) : null
-    )),
-    presentPart(host, "net_in_bps", (value) => bitsPart("net in", value)),
-    presentPart(host, "net_out_bps", (value) => bitsPart("net out", value)),
-    forwardingPart(host, node),
-    presentPart(host, "conntrack_percent", (value) => percentPart("conntrack", value)),
-  ].filter(Boolean);
-}
-
-function pathPart(value) {
-  if (value === null) return statsPart("path …", false);
-  if (!value || typeof value !== "object") return null;
-  const labels = [["direct", "direct"], ["derp", "derp"], ["peer_relay", "peer relay"]];
-  const bits = [];
-  for (const [key, label] of labels) {
-    if (typeof value[key] !== "number") continue;
-    bits.push(`${label} ${formatNum(value[key])}%`);
-  }
-  if (bits.length === 0) return null;
-  return statsPart(`path ${bits.join(" · ")}`, false);
-}
-
-function routeParts(ts) {
-  const advertised = ts.advertised_routes;
-  const approved = ts.approved_routes;
-  const haveAdvertised = typeof advertised === "number";
-  const haveApproved = typeof approved === "number";
-  if (haveAdvertised && haveApproved) {
-    const unapproved = advertised > approved;
-    const text = unapproved
-      ? `unapproved routes: ${formatNum(advertised)} advertised, ${formatNum(approved)} approved`
-      : `routes ${formatNum(advertised)} advertised, ${formatNum(approved)} approved`;
-    return [statsPart(text, unapproved)];
-  }
-  if (haveAdvertised) return [statsPart(`advertised ${formatNum(advertised)}`, false)];
-  if (haveApproved) return [statsPart(`approved ${formatNum(approved)}`, false)];
-  return [];
-}
-
-function tailscaleParts(ts) {
-  return [
-    presentPart(ts, "in_bps", (value) => bitsPart("in", value)),
-    presentPart(ts, "out_bps", (value) => bitsPart("out", value)),
-    presentPart(ts, "path_percent", pathPart),
-    presentPart(ts, "acl_drops_per_sec", (value) => countPart("ACL drops", value)),
-    presentPart(ts, "send_errors_per_sec", (value) => countPart("send errors", value)),
-    ...routeParts(ts),
-    presentPart(ts, "health_warnings", (value) => gaugePart("health warnings", value, true)),
-  ].filter(Boolean);
-}
-
-function keyPart(iso, now) {
-  const when = Date.parse(iso);
-  if (Number.isNaN(when)) return null;
-  const date = String(iso).slice(0, 10);
-  const expired = when <= now;
-  return statsPart(expired ? `key expired ${date}` : `key expires ${date}`, when - now <= STATS_KEY_WINDOW_MS);
-}
-
-function nodeParts(node, now) {
-  const parts = [];
-  if (node.os) parts.push(statsPart(`OS ${node.os}`, false));
-  if (node.path) parts.push(statsPart(`path ${node.path}`, false));
-  if (node.key_expiry) {
-    const key = keyPart(node.key_expiry, now);
-    if (key) parts.push(key);
-  }
-  if (Array.isArray(node.primary_routes) && node.primary_routes.length > 0) {
-    parts.push(statsPart(`primary ${node.primary_routes.join(", ")}`, false));
-  }
-  return parts;
-}
-
-function sourceLine(title, value, partsFor, node) {
-  if (!value || typeof value !== "object") return null;
-  if (typeof value.error === "string" && value.error !== "") {
-    return { title, parts: [statsPart(statsReason(title, value), true)] };
-  }
-  return { title, parts: partsFor(value, node) };
-}
-
-// statsView describes one target's open row. waiting is the state before any
-// reading. A rate that is present but null renders as an ellipsis. Missing
-// figures are left out. now is a Date or epoch milliseconds.
-function statsView(reading, now) {
-  const at = statsNow(now);
-  if (!reading || (!reading.node && !reading.host && !reading.tailscale)) {
-    return { waiting: true, lines: [] };
-  }
-  const lines = [
-    reading.node ? { title: "Node", parts: nodeParts(reading.node, at) } : null,
-    sourceLine("Host", reading.host, hostParts, reading.node),
-    sourceLine("Tailscale", reading.tailscale, tailscaleParts, reading.node),
-  ].filter((line) => line && line.parts.length > 0);
-  return { waiting: false, lines };
-}
-// --- end stats ---
 
 function failureLines(res, fallback) {
   const denied = denialMessage(res.status, res.data);
@@ -308,17 +47,6 @@ function roleBlocked() {
   return Boolean(app.me && app.me.authorization && !app.me.role);
 }
 
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key === "class") node.className = value;
-    else if (key === "text") node.textContent = value;
-    else node.setAttribute(key, value);
-  }
-  for (const child of children) node.append(child);
-  return node;
-}
-
 function showBanner(message, kind = "info") {
   const banner = $("#banner");
   banner.textContent = message;
@@ -348,7 +76,8 @@ async function refresh() {
     if (!app.lastOk) showBanner("");
     app.lastOk = true;
     render();
-    await refreshStats();
+    await Promise.all([refreshStats(), refreshHistory()]);
+    paintDetail();
   } catch {
     app.lastOk = false;
     showBanner("Lost contact with the collector. Retrying every few seconds.", "error");
@@ -358,28 +87,27 @@ async function refresh() {
 function render() {
   const signature = JSON.stringify([app.monitors, app.routes]);
   if (signature === app.signature) return;
-  const open = openStatsNames();
-  const focused = focusedStatsName();
   app.signature = signature;
   const rows = $("#rows");
-  rows.replaceChildren(...app.monitors.flatMap((m) => nodesFor(m, open)));
-  paintAllStats();
-  restoreStatsFocus(focused);
+  repaint(rows, () => {
+    rows.replaceChildren(...[...app.monitors].sort((a, b) => stateRank(a) - stateRank(b)).map(rowFor));
+    paintAllStats();
+  });
+  $("#monitors").classList.toggle("no-site", !app.monitors.some((m) => m.site));
+  paintDetail();
   $("#empty").hidden = app.monitors.length > 0;
   $(".table-wrap").hidden = app.monitors.length === 0;
 }
 
-function badge(state) {
-  const label = state || "UNKNOWN";
-  return el("span", { class: `badge state-${label.toLowerCase()}`, text: label });
-}
-
-function cell(label, ...children) {
-  return el("td", { "data-label": label }, ...children);
+// stateRank puts what needs attention first. The sort is stable, so the
+// configured order holds within each rank.
+function stateRank(m) {
+  return { DOWN: 0, SUPPRESSED: 1 }[m.state] ?? 2;
 }
 
 function rowFor(m) {
-  const name = el("div", { class: "name" }, el("strong", { text: m.name }));
+  const link = el("a", { class: "monitor-link", href: monitorHash(m.name), text: m.name });
+  const name = el("div", { class: "name" }, el("strong", {}, link));
   if (m.parent) name.append(el("span", { class: "muted", text: `behind ${m.parent}` }));
   if (m.silence) name.append(el("span", { class: "silence-note", text: silenceNote(m.silence, new Date()) }));
   const checks = el("div", { class: "checks" }, ...m.checks.map((c) => el("code", { text: c, title: c })));
@@ -388,7 +116,6 @@ function rowFor(m) {
     text: m.source === "config" ? "Config file" : "UI",
   });
   const actions = el("td", { class: "row-actions" });
-  if (hasStats(m)) actions.append(statsButton(m));
   if (canWrite(app.me)) {
     if (m.silence) {
       const end = el("button", { type: "button", text: "End silence", "aria-label": `End silence ${m.name}` });
@@ -407,13 +134,16 @@ function rowFor(m) {
     del.addEventListener("click", () => openConfirm(m));
     actions.append(edit, del);
   }
+  const site = cell("Site", document.createTextNode(m.site || ""));
+  site.classList.add("site-col");
   return el(
     "tr",
     { class: "monitor-row", "data-name": m.name },
     cell("State", badge(m.state)),
     cell("Monitor", name),
     cell("Address", el("span", { class: "mono", text: m.addr })),
-    cell("Site", document.createTextNode(m.site || "")),
+    cell("Stats", el("div", { class: "summary" })),
+    site,
     cell("Routing", document.createTextNode(routingText(m, app.routes))),
     cell("Checks", checks),
     cell("Source", source),
@@ -421,106 +151,22 @@ function rowFor(m) {
   );
 }
 
-function statsDomId(name) {
-  return `stats-${encodeURIComponent(name)}`;
-}
-
-function statsButton(m) {
-  return el("button", {
-    type: "button",
-    class: "stats-toggle",
-    text: "Stats",
-    "data-name": m.name,
-    "aria-expanded": "false",
-    "aria-controls": statsDomId(m.name),
-    "aria-label": `Stats for ${m.name}`,
-  });
-}
-
-function statsRow(name) {
-  const row = el("tr", { class: "stats-row", "data-name": name, id: statsDomId(name) });
-  row.hidden = true;
-  return row;
-}
-
-function nodesFor(m, open) {
-  const monitor = rowFor(m);
-  if (!hasStats(m)) return [monitor];
-  const button = $(".stats-toggle", monitor);
-  const row = statsRow(m.name);
-  button.addEventListener("click", () => {
-    const expanded = button.getAttribute("aria-expanded") !== "true";
-    button.setAttribute("aria-expanded", expanded ? "true" : "false");
-    row.hidden = !expanded;
-  });
-  if (open.has(m.name)) {
-    button.setAttribute("aria-expanded", "true");
-    row.hidden = false;
-  }
-  return [monitor, row];
-}
-
-function openStatsNames() {
-  return new Set(
-    $$("#rows tr.stats-row").filter((row) => !row.hidden).map((row) => row.getAttribute("data-name")),
-  );
-}
-
-function focusedStatsName() {
-  const active = document.activeElement;
-  if (!active || !active.classList || !active.classList.contains("stats-toggle")) return "";
-  return active.getAttribute("data-name") || "";
-}
-
-function restoreStatsFocus(name) {
-  if (!name || !window.CSS || !CSS.escape) return;
-  const button = $(`#rows button.stats-toggle[data-name="${CSS.escape(name)}"]`);
-  if (button) button.focus();
-}
-
-function paintStats(row, view) {
-  const cell = el("td", { class: "stats-cell", colspan: "8" });
-  if (view.failed) {
-    cell.append(el("p", { class: "stats-wait", text: "Current figures are unavailable. Retrying every few seconds." }));
-  } else if (view.waiting) {
-    cell.append(el("p", { class: "stats-wait", text: "Waiting for the first reading." }));
-  } else {
-    for (const line of view.lines) {
-      const item = el("div", { class: "stats-line" });
-      item.append(el("span", { class: "stats-title", text: line.title }));
-      const figs = el("span", { class: "stats-figs" });
-      for (const piece of line.parts) {
-        const props = { class: piece.emphasis ? "stats-fig stats-emph" : "stats-fig", text: piece.text };
-        const node = el("span", props);
-        if (typeof piece.meter === "number") {
-          node.classList.add("stats-meter");
-          if (piece.tone) node.classList.add(`stats-meter-${piece.tone}`);
-          const width = Math.max(0, Math.min(100, piece.meter));
-          node.style.setProperty("--meter", `${width}%`);
-        }
-        figs.append(node);
-      }
-      item.append(figs);
-      cell.append(item);
-    }
-  }
-  row.replaceChildren(cell);
-}
-
+// paintAllStats fills the Stats cells in place, so a new figure never rebuilds
+// a row.
 function paintAllStats() {
-  const now = new Date();
-  for (const row of $$("#rows tr.stats-row")) {
-    const name = row.getAttribute("data-name");
-    const reading = app.stats && name ? app.stats[name] : null;
-    paintStats(row, app.statsFailed ? { failed: true } : statsView(reading, now));
+  for (const row of $$("#rows tr")) {
+    const { name } = row.dataset;
+    paintSummary($(".summary", row), entryOf(app.summary, name), entryOf(app.stats, name));
   }
 }
 
 async function refreshStats() {
-  if (!app.monitors.some(hasStats)) return;
-  const res = await api("GET", "/api/v1/stats").catch(() => null);
-  app.statsFailed = !res || !res.ok || !res.data || typeof res.data !== "object";
-  if (!app.statsFailed) app.stats = res.data;
+  const get = (path) => api("GET", path).catch(() => null);
+  const wanted = app.monitors.some(hasStats);
+  const [summary, stats] = await Promise.all([get("/api/v1/summary"), wanted ? get("/api/v1/stats") : null]);
+  app.summary = summary?.ok ? summary.data : null;
+  app.statsFailed = wanted && !(stats?.ok && stats.data && typeof stats.data === "object");
+  app.stats = wanted && !app.statsFailed ? stats.data : null;
   paintAllStats();
 }
 
@@ -871,102 +517,6 @@ function headersFromText(text) {
 }
 
 // --- end http headers ---
-
-// --- route form: pure, no DOM; ui_routes_test.go runs this block ---
-
-// routeOptionLabel is the text of one Routes option: name, severity, sinks.
-function routeOptionLabel(route) {
-  const sinks = Array.isArray(route.sinks) ? route.sinks.join(", ") : "";
-  return [route.name, route.severity, sinks].filter((part) => part).join(" · ");
-}
-
-// reasonWords is the phrase shown for a preview drop or an unknown row.
-function reasonWords(reason) {
-  switch (reason) {
-    case "not_in_route":
-      return "not in route";
-    case "events":
-      return "filtered by event";
-    case "min_severity":
-      return "below this sink's minimum severity";
-    case "match.sites":
-      return "filtered by site";
-    case "match.targets":
-      return "filtered by target";
-    case "match.tags":
-      return "filtered by tag";
-    case "missing_sink":
-      return "missing from the config";
-    default:
-      return reason || "";
-  }
-}
-
-// previewWords is one sink's fate in the preview.
-function previewWords(row) {
-  if (row.outcome === "sent") return "sent";
-  const words = reasonWords(row.reason);
-  if (row.outcome === "unknown") return words ? `unknown, ${words}` : "unknown";
-  return words || "dropped";
-}
-
-// downNotifiesNoOne is true when no sink would receive target.down, including
-// a route that names no sinks. An unknown row is not a drop.
-function downNotifiesNoOne(sinks) {
-  const list = Array.isArray(sinks) ? sinks : [];
-  return list.every((row) => row.outcome === "dropped");
-}
-
-// routingChoice is the select value for a stored monitor. A new monitor, and
-// one with neither key, is unrouted page.
-function routingChoice(def) {
-  if (def && def.route) return `route:${def.route}`;
-  const severity = def && def.severity ? def.severity : "page";
-  return `severity:${severity}`;
-}
-
-// routingPayload is the definition fragment for a select value. A route sends
-// no severity, and an unrouted choice sends no route.
-function routingPayload(value) {
-  if (typeof value === "string" && value.startsWith("route:")) {
-    return { route: value.slice("route:".length) };
-  }
-  const severity = typeof value === "string" && value.startsWith("severity:")
-    ? value.slice("severity:".length)
-    : "page";
-  return { severity: severity === "" ? "page" : severity };
-}
-
-// routingText is the Routing column: the route and its current severity, or
-// the monitor's own severity when it is not on a route.
-function routingText(monitor, routes) {
-  const route = monitor && monitor.route ? monitor.route : "";
-  if (!route) return `${(monitor && monitor.severity) || "page"} · all sinks`;
-  const found = (Array.isArray(routes) ? routes : []).find((item) => item.name === route);
-  const severity = (found && found.severity) || (monitor && monitor.severity) || "";
-  return severity ? `${route} · ${severity}` : route;
-}
-
-// --- end route form ---
-
-// --- silence: pure, no DOM; ui_silences_test.go runs this block ---
-function silenceNote(silence, now) {
-  const end = new Date(silence.ends_at);
-  const at = new Date(now);
-  const pad = (n) => String(n).padStart(2, "0");
-  const clock = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
-  const sameDay = end.getFullYear() === at.getFullYear()
-    && end.getMonth() === at.getMonth()
-    && end.getDate() === at.getDate();
-  const when = sameDay ? clock : `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} ${clock}`;
-  const who = silence.created_by ? silence.created_by : "unknown";
-  return `Silenced until ${when} by ${who}: ${silence.reason}`;
-}
-
-function silencePayload(target, duration, reason) {
-  return { target, reason, duration };
-}
-// --- end silence ---
 
 function fillRouteOptions(routes) {
   const group = $("#route-options");
@@ -1457,12 +1007,15 @@ function setCurrent(id, on) {
 }
 
 function showView() {
+  hideTip();
   const routes = location.hash === "#routes";
+  const one = monitorFromHash(location.hash) !== "";
   const write = canWrite(app.me);
   const blocked = roleBlocked();
   $("#view-routes").hidden = !routes || blocked;
-  $("#view-monitors").hidden = routes || blocked;
-  $("#add").hidden = routes || !write;
+  $("#view-monitors").hidden = routes || one || blocked;
+  $("#view-detail").hidden = !one || blocked;
+  $("#add").hidden = routes || one || !write;
   $("#add-route").hidden = !routes || !write;
   document.querySelectorAll(".write-hint").forEach((hint) => {
     hint.hidden = !write;
@@ -1470,6 +1023,10 @@ function showView() {
   setCurrent("#nav-routes", routes);
   setCurrent("#nav-monitors", !routes);
   if (routes && !blocked) loadRoutePage();
+  if (one && !blocked) {
+    paintDetail();
+    refreshHistory().then(paintDetail);
+  }
 }
 
 function sinkFilterText(match) {
@@ -1692,11 +1249,15 @@ $("#route-confirm-cancel").addEventListener("click", () => $("#route-confirm").c
 $("#route-confirm-ok").addEventListener("click", confirmRouteDelete);
 $("#silence-form").addEventListener("submit", saveSilence);
 $("#silence-cancel").addEventListener("click", () => $("#silence-dialog").close());
-window.addEventListener("hashchange", showView);
+window.addEventListener("hashchange", () => {
+  if (monitorFromHash(location.hash)) window.scrollTo(0, 0);
+  showView();
+});
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh();
 });
 
+connectDetail({ silence: openSilence, endSilence });
 loadMe().then(() => {
   showView();
   refresh();

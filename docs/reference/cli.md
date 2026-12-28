@@ -170,14 +170,17 @@ Served on the listen address by the collector, not under `--once`.
 
 | Path | Response |
 | --- | --- |
-| `/` | Prober status page: each check's recent results, latency, and state. |
+| `/` | With the UI on, a `302` to `/ui/`. With the UI off, the status page. |
+| `/debug/probes` | Status page: the prober's recent results, latency and state for each check. Served with the UI on or off. |
 | `/metrics` | Prometheus text exposition. See [Metrics](metrics.md). |
 | `/healthz` | `200` with body `ok`. Says the process is serving, not that targets are up. |
 | `/ui/` | Monitor UI. `404` unless the UI is on. Not covered by the role check. |
 | `/api/v1/me` | Monitor API: `GET` the caller's login, node, tags, role and `identified`. `200` with `role: ""` when no role was granted, and `identified: false` when tailscaled could not identify the caller. With authorization off, `authorization` is false and `role` is `editor`. |
 | `/api/v1/targets` | Monitor API: `GET` list, `POST` create. `404` unless the UI is on. |
 | `/api/v1/stats` | Monitor API: `GET` the latest stats, keyed by target name. `{}` when nothing is stored. `404` unless the UI is on. See [Stats](../reference/stats.md). |
+| `/api/v1/summary` | Monitor API: `GET` each monitor's latest latency and passes in the last 30 minutes, keyed by target name. `404` unless the UI is on. |
 | `/api/v1/targets/{name}` | Monitor API: `PUT` replace, `DELETE` remove. |
+| `/api/v1/targets/{name}/history` | Monitor API: `GET` one monitor's runs and readings from the last 30 minutes. `404` for a name that is not a monitor, or when the UI is off. |
 | `/api/v1/validate` | Monitor API: `POST` validate a monitor without saving it. |
 | `/api/v1/probe` | Monitor API: `POST` validate a monitor, then run each of its checks once without saving it. Authorized and audited like a write. |
 | `/api/v1/peers` | Monitor API: `GET` the tailnet peers the collector can currently see, for the address picker. `404` unless the UI is on. |
@@ -202,6 +205,21 @@ carries `name` (MagicDNS short name, else host name), `dns_name`,
 `seeded` is `false`, with an empty list, until the first status arrives from
 `tailscaled` and whenever the connection to it is down.
 
+`GET /api/v1/summary` answers an object keyed by target name. Each value has
+`ok`, `latency_ms`, and the counts `passed` and `total`. A monitor with no
+finished run is left out.
+
+`GET /api/v1/targets/{name}/history` answers `now` (the collector's clock, RFC
+3339), `checks` and `stats`. `checks` follows the monitor's check order. Each
+entry has `check`, `error` when its latest run failed, and `runs`, oldest
+first, with `at`, `ok` and `latency_ms`. A failed run has no `latency_ms`.
+`stats` holds the readings, oldest first, with `at` and the numeric `host` and
+`tailscale` figures. A figure that was not read is absent, not zero.
+
+History is kept in memory while the UI is on: 30 minutes, and at most 360 runs
+per check and 120 readings per monitor. A restart, or an edit to the monitor,
+starts it again.
+
 `POST /api/v1/silences` takes `target`, `reason`, and exactly one of
 `duration` (a Go duration) and `ends_at` (RFC 3339). The end must be after now
 and at most 24 hours ahead. The reason is trimmed, 1 to 200 characters, and
@@ -223,13 +241,14 @@ Write requests to `/api/v1/` must be `application/json` and must not carry an
 that fails them is `415` or `403` and changes nothing.
 
 With `collector.authorization` unset, every request that reaches the listener
-is permitted. With it set, `GET /api/v1/targets`, `/peers`, `/routes`,
-`/sinks`, `/silences` and `/stats` need `viewer`. `POST`, `PUT` and `DELETE` on targets
-and routes, `POST` and `DELETE` on silences, `POST /api/v1/validate`,
-`POST /api/v1/probe` and `POST /api/v1/route-preview` need `editor`. A missing
-role is `403` with an `errors` list that names the
-role or says that no role was granted, and nothing changes. `GET /api/v1/me`
-does not need a role. `/metrics`, `/healthz`, `/` and `/ui/` are not checked.
+is permitted. With it set, `GET` on targets and their history, `/summary`,
+`/peers`, `/routes`, `/sinks`, `/silences` and `/stats` needs `viewer`.
+`POST`, `PUT` and `DELETE` on targets and routes, `POST` and `DELETE` on
+silences, `POST /api/v1/validate`, `POST /api/v1/probe` and
+`POST /api/v1/route-preview` need `editor`. A missing role is `403` with an `errors`
+list that names the role or says that no role was granted, and nothing
+changes. `GET /api/v1/me` does not need a role. `/metrics`, `/healthz`, `/`,
+`/debug/probes` and `/ui/` are not checked.
 
 See [Manage monitors in the UI](../how-to/monitor-ui.md),
 [Roles](../how-to/monitor-ui-roles.md) and

@@ -19,8 +19,8 @@ routes and grants its tag has. Someone who can create monitors can therefore
 make the collector probe any address it can route to, and read the outcome
 back in the monitor's state. In a network with a permissive collector tag,
 that is a port scanner planted inside your network, and the results appear on
-the status page. The writer can also delete monitors, which silences alerts,
-and close open incidents as a side effect (see
+the monitor's page and the status page. The writer can also delete monitors,
+which silences alerts, and close open incidents as a side effect (see
 [Incidents and queues](incidents-and-queues.md)).
 
 The UI does not expose secrets. Sink URLs and keys never pass through it, and
@@ -46,7 +46,7 @@ The role check does not close these gaps:
 
 - It does not authenticate a caller by itself. A process that can make
   tailscaled answer for an editor's address is treated as that editor.
-- It does not cover `/metrics`, `/healthz`, the status page or the static
+- It does not cover `/metrics`, `/healthz`, `/debug/probes` or the static
   files under `/ui/`. A network grant that opens the listener opens those too.
 - It does not add a probe-only role. Saving a monitor probes that address on
   every interval, so a role that can write already has the probe's reach.
@@ -71,10 +71,10 @@ such as the node's tailnet IP, and grant that device access to the port. Two
 things follow.
 
 - **A grant covers a port, not a path.** The same listener serves `/metrics`
-  and the status page. Whoever can open the UI can also read the metrics. If
-  you scrape metrics from a different set of hosts than you want to edit
-  monitors from, the shared port is a constraint, and worth planning your grants
-  around (see the [ACL how-to](../how-to/acls.md)).
+  and the status page at `/debug/probes`. Whoever can open the UI can also
+  read the metrics. If you scrape metrics from a different set of hosts than
+  you want to edit monitors from, the shared port is a constraint, and worth
+  planning your grants around (see the [ACL how-to](../how-to/acls.md)).
 - **Loopback is shared inside the container network.** In the Compose layout,
   tail-watch shares the `tailscale` container's network namespace, so every
   process in that namespace can reach a loopback listener. "Loopback only"

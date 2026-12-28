@@ -134,18 +134,39 @@ Steps:
 
    ![The monitor list: YAML monitors are read-only, UI monitors have Edit and Delete, and monitors behind a down parent show SUPPRESSED.](../images/monitor-ui-list.png)
 
+   Failing monitors come first. **Stats** shows the latest latency and the
+   passes in the last 30 minutes, or **Failing**. A YAML monitor that lists
+   `node_exporter` also shows CPU, memory and disk. The **Site** column
+   appears when a monitor has a site.
+
 5. To delete, click **Delete** and confirm. Deleting a `DOWN` monitor asks
    first, and says its open incident closes.
-6. A YAML monitor that lists `stats` has a **Stats** button, for viewers and
-   editors. Monitors created here have none: a `stats` field on a create or
-   replace is rejected. The row starts closed. Open it for the current Node,
-   Host and Tailscale readings. Before the first read it says
-   `Waiting for the first reading.` Figures update in place and the row stays
-   open. A reading never changes the monitor's state. What to configure, and
-   what each figure means, is in
-   [Show machine and Tailscale stats](target-stats.md).
 
    ![The delete confirmation for a down monitor.](../images/monitor-ui-delete-down.png)
+
+## Look at one monitor
+
+Viewers and editors can both do this.
+
+1. Click the monitor's name. Its page is `/ui/#monitor/<name>`, which you can
+   bookmark or share. An alert's link opens the same page when `status_url` is
+   this collector's address.
+2. Read **Checks**. A failing check comes first, with its error. Each row has
+   the last run, the latency, the median and range, the passes in the last 30
+   minutes, and a bar for each of the last 30 runs. A failed run is a split
+   bar. Point at a bar for its time and latency.
+3. Read **Machine**. Figures that need a look are under **Needs attention**.
+   Below it are the Node, Host and Tailscale figures, with the highest value
+   and a trend for the last 30 minutes. A gap in a trend is a missing reading.
+4. An editor can click **Silence** here. See
+   [Silence a monitor](silence-a-monitor.md).
+
+The page updates while it is open. History starts when tail-watch starts, and
+again when the monitor is edited.
+
+A monitor created here has no machine figures: a `stats` field on a create or
+replace is rejected. When its parent has them, the page links to the parent. To
+set them up, see [Show machine and Tailscale stats](target-stats.md).
 
 ## Choose where a monitor notifies
 

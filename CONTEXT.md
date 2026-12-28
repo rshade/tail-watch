@@ -2,6 +2,14 @@
 
 ## Core Architectural Identity
 
+tail-watch monitors the nodes on your tailnet and notifies you when something is wrong.
+It has monitors that only make sense on a tailnet (`tsping`, node key expiry, subnet
+router dependencies) and the general ones network and systems admins rely on (ICMP,
+TCP, HTTP, TLS, DNS). It is lightweight, it works with tools operators already know,
+such as `node_exporter`, Prometheus, Slack and PagerDuty, and it adds a little Tailscale
+magic. It shows enough about one monitor to help you answer its alert, and leaves
+dashboards and long-term history to tools like Grafana.
+
 tail-watch is a reachability monitor that runs inside a tailnet. It answers "can I reach
 the thing", which a control-plane online/offline signal cannot
 (tailscale/tailscale#5967). It is one static Go binary with one YAML config, running as a
@@ -48,10 +56,6 @@ exists. This is a project rule, not a preference.
 
 ## Technical Boundaries ("Hard No's")
 
-- **Not an NMS.** It detects up or down. Current readings from exporters the
-  operator already runs (`node_exporter`, tailscaled client metrics) may be
-  shown beside a monitor. No history, no graphs, no alerts on those readings,
-  no agent, and no SNMP polling.
 - **No changes to tailscaled or the control server.** It is a client of the LocalAPI
   (Status, Ping, WatchIPNBus) and adds nothing to tailscaled's dependency graph.
 - **No `tailscaled` in the container image.** The published image carries only the

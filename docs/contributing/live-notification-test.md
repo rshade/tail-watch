@@ -170,9 +170,9 @@ running as `tag:monitor` reaches port 8443 only after the `tcp:8443` grant in
 The images in `docs/images/` come from this stack, so their addresses and states agree.
 Run `up`, then `collector` with `TAIL_WATCH_CONFIG_FILE` set to a config holding:
 
-- Targets `nyc-router` (`tsping` on `lan-router`), `nyc-nas` (`icmp` on `10.10.53.1`,
-  parent `nyc-router`) and `web` (`tcp:8080` and `tls:8443|7d|warn` on `fx-http`,
-  `insecure_tls: true`).
+- Targets `nyc-router` (`tsping` on `lan-router`, both stats sources), `nyc-nas` (`icmp`
+  on `10.10.53.1`, parent `nyc-router`) and `web` (`tcp:8080` and `tls:8443|7d|warn` on
+  `fx-http`, `insecure_tls: true`).
 - Sinks `ops-webhook`, `ops-slack` (min `warn`), `ops-teams` (min `warn`, sites `lab`) and
   `ops-pagerduty` (min `page`, sites `dc1`), and a config route `db-team` (`page`,
   `ops-pagerduty` and `ops-slack`).
@@ -186,7 +186,8 @@ Through the UI or `POST /api/v1/routes` and `/api/v1/targets`, add a UI route `l
 (`warn`, `ops-slack` and `ops-teams`, mention `@lab-oncall`) and the UI monitors
 `pg-primary` (`tcp:9000` on `fx-tcp`, route `db-team`), `lab-printer` (`tsping` on
 `fx-tsping`, route `lab-team`) and `lab-nas` (`icmp` and `key-expiry:14d` on `fx-icmp`).
-Use a 1152-pixel-wide viewport, at which no list column wraps:
+Use a 1152-pixel-wide viewport, and 1400 for `monitor-ui-list.png`, at which no list
+column wraps. Below 1200 the list is cards:
 
 | Image | What to capture |
 | --- | --- |

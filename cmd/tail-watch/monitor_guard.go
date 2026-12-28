@@ -127,6 +127,8 @@ func (m *monitorManager) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/me", m.handleMe)
 	mux.HandleFunc("GET /api/v1/targets", m.guardRead(m.handleList))
 	mux.HandleFunc("GET /api/v1/stats", m.guardRead(m.handleStats))
+	mux.HandleFunc("GET /api/v1/summary", m.guardRead(m.handleSummary))
+	mux.HandleFunc("GET /api/v1/targets/{name}/history", m.guardRead(m.handleHistory))
 	mux.HandleFunc("GET /api/v1/peers", m.guardRead(m.handlePeers))
 	mux.HandleFunc("POST /api/v1/targets", m.guard(m.handleCreate, "create"))
 	mux.HandleFunc("PUT /api/v1/targets/{name}", m.guard(m.handleReplace, "replace"))

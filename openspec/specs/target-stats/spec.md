@@ -116,7 +116,8 @@ SHALL NOT be used.
 
 ### Requirement: Readings are held in memory only
 
-tail-watch SHALL keep at most the latest two readings of each source, in memory. Readings
+tail-watch SHALL keep the latest two readings of each source, and the figures computed
+from earlier ones only as the monitor-history capability allows, in memory. Readings
 MUST NOT be written to `collector.state_dir`, exported on `/metrics`, or put in an event
 payload.
 

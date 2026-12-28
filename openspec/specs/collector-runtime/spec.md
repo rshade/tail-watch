@@ -87,15 +87,15 @@ hostname as the collector identity, so notifications carry `collector.name` and 
 
 ### Requirement: HTTP endpoints
 
-tail-watch SHALL serve on the configured listen address: `/` as the prober status
-page listing every check with its latest result, `/metrics` in Prometheus text
-format, and `/healthz` returning `200 ok` while the process is serving. When the UI
-is on, it SHALL also serve `/ui/` and `/api/v1/` as defined by the monitor-ui and
-monitor-management capabilities. When the UI is off, `/ui/` and `/api/v1/` SHALL return 404.
+tail-watch SHALL serve on the configured listen address: `/debug/probes` as the prober
+status page listing every check with its latest result, `/metrics` in Prometheus text
+format, and `/healthz` returning `200 ok` while the process is serving. When the UI is on
+it SHALL also serve `/ui/` and `/api/v1/`, and `/` SHALL redirect to `/ui/`. When the UI is
+off, `/ui/` and `/api/v1/` SHALL return 404 and `/` SHALL also serve the status page.
 
 #### Scenario: Status page
 
-- **WHEN** an operator opens `/` on the listen address
+- **WHEN** an operator opens `/debug/probes`, or `/` with the UI off
 - **THEN** the page lists every target/check pair with its recent result and
   latency
 
@@ -108,6 +108,11 @@ monitor-management capabilities. When the UI is off, `/ui/` and `/api/v1/` SHALL
 
 - **WHEN** the collector runs without the UI and a client requests `/api/v1/targets`
 - **THEN** the response is 404
+
+#### Scenario: Unknown path with the UI on
+
+- **WHEN** the UI is on and a client requests `/no-such-page`
+- **THEN** the response is 404 and not a redirect
 
 ### Requirement: Probe metrics
 
@@ -171,3 +176,14 @@ it SHALL remove it from all of them and from that graph.
 - **WHEN** a dynamic target that has a parent is removed
 - **THEN** the classifier's parent graph no longer has an edge for it and its
   `tailwatch_target_parent` series is dropped
+
+### Requirement: Status page loads nothing external
+
+Responses with the prober status page SHALL send a `Content-Security-Policy` that permits
+only the page's own inline styles, and no script, style, image or connection from any
+origin.
+
+#### Scenario: Page asks for a CDN script
+
+- **WHEN** a browser opens `/debug/probes`
+- **THEN** no request goes to another origin, no script runs, and the table is readable

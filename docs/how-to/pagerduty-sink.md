@@ -44,7 +44,9 @@ sinks:
   trigger for it would stay open.
 - Severity maps as `page` to `critical`, `warn` to `warning`, and `info` to
   `info`.
-- `status_url` adds a link to `<status_url>/#<target>` on the trigger.
+- `status_url` adds a link to `<status_url>/#<target>` on the trigger. With the
+  monitor UI on, that link opens the monitor's page, so set it to the address
+  you open the UI at.
 - `queue: disk` and a long `max_age` keep a recovery able to resolve the alert
   after a restart. The default `max_age` is `1h`. A recovery that expires, or
   a collector that is off for longer than that, leaves the PagerDuty alert

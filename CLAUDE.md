@@ -73,18 +73,32 @@
   the next down sees a route write. A route edit does not re-register monitors
   or close incidents. The field is not named `routes`: that is the method that
   registers the HTTP handlers.
-- `stats` (`node_exporter`, `node_exporter:<port>`, `tailscale` on 5252) is read
-  only while the UI is on and a target lists it. `startStats` runs after
-  `a.schedule`. Otherwise one warning, `stats are configured but the UI is off;
-  not reading them`, and no reads. `--once` and `check-config` do not read.
-  `local_only` rejects every entry. `tailscale` is rejected on `network: local`
-  and on a literal non-Tailscale IP. Readings stay in memory, never affect
-  alerting, and are served at `GET /api/v1/stats` (`guardRead`, viewer). The
-  Stats button is not gated on `canWrite`. `dynamicTarget` has no `stats`
-  field, so a UI create or replace that sends one is an unknown-field 400.
-  The pure block in `ui/app.js` is between `// --- stats:` and
-  `// --- end stats ---`; `ui_stats_test.go` evals it, so keep it free of DOM
-  access. `app.js` is a module: do not call `refresh` from Playwright.
+- `stats` (`node_exporter`, `node_exporter:<port>`, `tailscale` on 5252) is read only
+  while the UI is on and a target lists it. `startStats` runs after `a.schedule`.
+  Otherwise one warning, `stats are configured but the UI is off; not reading them`, and
+  no reads. `--once` and `check-config` do not read. `local_only` rejects every entry.
+  `tailscale` is rejected on `network: local` and on a literal non-Tailscale IP. Readings
+  stay in memory, never affect alerting, and are served at `GET /api/v1/stats`
+  (`guardRead`, viewer). `dynamicTarget` has no `stats` field, so a UI create or replace
+  that sends one is an unknown-field 400. The pure block in `ui/lib.js` is between
+  `// --- stats:` and `// --- end stats ---`; `ui_stats_test.go` evals it, so keep it free
+  of DOM access. `app.js` is a module: do not call `refresh` from Playwright.
+- `history.go` keeps 30 minutes per monitor in memory while the UI is on (360 runs per
+  check, 120 readings). It is a `resultConsumer`, so it sees rechecks, and it drops a
+  result whose `res.Target` is not the registered pointer, so a late run cannot fill an
+  edited monitor's history. Readings are fixed arrays with NaN for missing; a new numeric
+  figure needs a key in `historyHostKeys` or `historyTailscaleKeys`. `BenchmarkHistoryMemory`
+  reports the cost. Endpoints: `/api/v1/summary` and `/api/v1/targets/{name}/history`.
+- With the UI on, `GET /{$}` redirects (302) to `/ui/` and the browser keeps the fragment,
+  so an alert's `<status_url>/#<name>` opens the monitor page with no sink change. The
+  prober page is at `/debug/probes`, always, with a CSP that blocks its CDN script; with the
+  UI off it is also at `/`.
+- UI scripts: `ui/lib.js` (helpers, `app` state, role, stats, route form and silence
+  blocks), `ui/detail.js` (the monitor page) and `ui/app.js` (list, routes, dialogs).
+  `app.js` and `detail.js` import `lib.js`, which imports nothing. Marked pure blocks are
+  evaluated by Go tests, so they hold no `export` and no DOM access. The page's CSP blocks
+  inline `style` attributes: use `style.setProperty`. Ages come from the response's `now`,
+  never from the browser's clock.
 - `presence.go` is the IPN bus view. `tsping` name resolution uses it and
   falls back to the 30s `Status()` cache only while that view is unseeded.
   A `tls:` check dials through `netEnv`, takes the verified name from the
@@ -332,7 +346,7 @@
   a pick only the matching entry shows; this is accepted browser behavior.
 - `ui_route_test.go` runs the route-matching functions of `app.js` under bun or node, so keep
   them between `function peerValue` and `// updateRouteHint` and free of DOM access.
-- `ui_routes_test.go` runs the `// --- route form` block of `app.js`
+- `ui_routes_test.go` runs the `// --- route form` block of `lib.js`
   (`routeOptionLabel`, `reasonWords`, `previewWords`, `downNotifiesNoOne`,
   `routingChoice`, `routingPayload`, `routingText`) under bun or node, so keep
   that block free of DOM access. The Routing select sends `route` or

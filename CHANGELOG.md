@@ -7,9 +7,26 @@
 ### Added
 
 - Optional per-target `stats` readings from `node_exporter` and tailscaled's
-  client metrics, shown beside a monitor in the UI. A reading never changes
-  an alert and is not stored. The UI must be on; `--once` does not read.
+  client metrics, shown in the UI. A reading never changes an alert and is not
+  written to disk. The UI must be on; `--once` does not read.
   See [Show machine and Tailscale stats](docs/how-to/target-stats.md).
+- A page for each monitor in the UI, at `/ui/#monitor/<name>`: its checks and
+  machine figures, with the last 30 minutes of both. Alert links
+  (`<status_url>/#<target>`) open it when the UI is on. See
+  [Look at one monitor](docs/how-to/monitor-ui.md#look-at-one-monitor).
+- The monitor list always shows latency, passes, and CPU, memory and disk, and
+  puts failing monitors first.
+- `GET /api/v1/summary` and `GET /api/v1/targets/{name}/history`.
+
+### Changed
+
+- **Breaking:** with the UI on, `/` redirects to `/ui/`. The status page is at
+  `/debug/probes`, with the UI on or off. With the UI off it is also still
+  at `/`.
+- **Breaking:** the **Stats** button in the monitor list is gone. The figures
+  are in the list and on the monitor's page.
+- The status page no longer runs a script from a public CDN, so its columns do
+  not sort.
 
 ## 0.4.0 - 2026-12-21
 

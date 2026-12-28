@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/mxschmitt/playwright-go"
 	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/prober"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/opt"
 )
@@ -123,6 +125,9 @@ func uiRolePage(t *testing.T, e *apiEnv, src *switchingIdentity) playwright.Page
 	mux := http.NewServeMux()
 	e.mgr.routes(mux)
 	mux.Handle("/ui/", uiHandler())
+	root := new(app)
+	root.ui = true
+	root.mountStatusPage(mux, accessLogged(slog.New(slog.DiscardHandler), prober.New().StatusHandler()))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Forwarded-For") == "" {
 			r.Header.Set("X-Forwarded-For", "100.64.0.7")

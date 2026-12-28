@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// runRoleBlock evaluates the role block of app.js followed by tail under bun
+// runRoleBlock evaluates the role block of lib.js followed by tail under bun
 // or node. It skips when neither runtime is installed.
 func runRoleBlock(t *testing.T, tail string) []byte {
 	t.Helper()
@@ -18,7 +18,7 @@ func runRoleBlock(t *testing.T, tail string) []byte {
 			t.Skip("neither bun nor node is installed")
 		}
 	}
-	src, err := os.ReadFile("ui/app.js")
+	src, err := os.ReadFile("ui/lib.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func runRoleBlock(t *testing.T, tail string) []byte {
 	start := strings.Index(text, "// --- role:")
 	end := strings.Index(text, "// --- end role ---")
 	if start < 0 || end < start {
-		t.Fatal("role block not found in app.js")
+		t.Fatal("role block not found in lib.js")
 	}
 	out, err := exec.CommandContext(t.Context(), runtime, "-e", text[start:end]+"\n"+tail+"\n").CombinedOutput()
 	if err != nil {

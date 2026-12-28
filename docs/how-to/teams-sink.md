@@ -52,7 +52,8 @@ outside the config. Never put it in the YAML.
    ```
 
    - `status_url` turns each target's name into a link to
-     `<status_url>/#<target>`.
+     `<status_url>/#<target>`. With the monitor UI on, that link
+     opens the monitor's page, so set it to the address you open the UI at.
    - `group_wait` batches events that arrive together into one card, at most
      ten events and an "and N more" line. Cards are sent at most one per
      second.

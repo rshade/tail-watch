@@ -130,7 +130,7 @@ The status page runs on the node's loopback address, so open it from inside the
 container namespace:
 
 ```bash
-docker compose -f examples/compose.yaml exec tailscale wget -qO- http://127.0.0.1:9109/
+docker compose -f examples/compose.yaml exec tailscale wget -qO- http://127.0.0.1:9109/debug/probes
 ```
 
 `my-device` shows as up.

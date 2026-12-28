@@ -74,6 +74,8 @@ type monitorManager struct {
 	// stats is the exporter reader. Nil when no target lists stats; the
 	// endpoint still answers {}.
 	stats *statsReader //exhaustruct:optional
+	// history answers the summary and history endpoints. Nil keeps none.
+	history *historyStore //exhaustruct:optional
 
 	mu           sync.Mutex
 	yaml         []Target
@@ -614,6 +616,23 @@ func (m *monitorManager) handleStats(w http.ResponseWriter, _ *http.Request) {
 		snap = m.stats.snapshot()
 	}
 	writeJSON(w, http.StatusOK, snap)
+}
+
+// handleSummary returns the latest result and the recent passes of every
+// monitor that has run.
+func (m *monitorManager) handleSummary(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, m.history.summary())
+}
+
+// handleHistory returns one monitor's recent runs and readings.
+func (m *monitorManager) handleHistory(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	view, ok := m.history.view(name)
+	if !ok {
+		writeAPIError(w, fail(http.StatusNotFound, fmt.Sprintf("no monitor named %q", name)))
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (m *monitorManager) handleList(w http.ResponseWriter, r *http.Request) {

@@ -39,12 +39,13 @@ suppressed NAS shown as "behind nyc-router"](docs/images/monitor-ui-list.png)
   can come from env vars, files or setec. An open warning escalates to a page when
   a more urgent check fails.
 - **Prometheus metrics, health check and heartbeat.** `/metrics` and `/healthz` sit
-  beside a status page at `/`, and an optional dead-man's-switch heartbeat pings an
-  external URL so a dead collector still alerts.
+  beside a status page at `/debug/probes`, and an optional dead-man's-switch heartbeat
+  pings an external URL so a dead collector still alerts.
 - **An opt-in monitor UI** to add, edit and delete monitors and notification
-  routes, to silence a monitor during maintenance, and to show current machine
-  and Tailscale readings beside a monitor, on a running collector, with
-  optional viewer and editor roles from your tailnet policy.
+  routes and to silence a monitor during maintenance, on a running collector.
+  Each monitor has a page with its checks, its machine and Tailscale readings
+  and the last 30 minutes of both, and alerts link to it. Viewer and editor
+  roles can come from your tailnet policy.
 - **One static binary and one YAML file.** It is also a container image, and it can
   run as a sidecar in a Kubernetes ProxyGroup.
 
@@ -92,7 +93,8 @@ monitoring, such as the Kubernetes sidecar. See
    tail-watch --config tail-watch.yaml
    ```
 
-The status page is at `http://127.0.0.1:9109/` and metrics are at `/metrics`.
+The status page is at `http://127.0.0.1:9109/debug/probes` and metrics are at
+`/metrics`. With the monitor UI on, `/` opens it.
 
 To run it under systemd, in a container, or with Docker Compose, see
 [Deploy tail-watch](docs/how-to/deploy.md). To go from nothing to your first alert,

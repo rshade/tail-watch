@@ -228,6 +228,8 @@ type statsReader struct {
 	timeout  time.Duration
 	maxBody  int64
 	sem      chan struct{}
+	// record receives each target's view at the end of a round.
+	record func(name string, view statsTargetView)
 
 	mu      sync.Mutex
 	views   map[string]statsTargetView
@@ -265,6 +267,7 @@ func newStatsReader(
 		timeout:  statsReadTimeout,
 		maxBody:  statsMaxBody,
 		sem:      make(chan struct{}, statsConcurrency),
+		record:   func(string, statsTargetView) {},
 
 		mu:      sync.Mutex{},
 		views:   map[string]statsTargetView{},
@@ -384,6 +387,16 @@ func (r *statsReader) round(ctx context.Context) {
 		return
 	}
 	r.attachNodes(targets, resolved, take())
+	r.recordRound(targets)
+}
+
+func (r *statsReader) recordRound(targets []Target) {
+	views := r.snapshot()
+	for i := range targets {
+		if view, ok := views[targets[i].Name]; ok {
+			r.record(targets[i].Name, view)
+		}
+	}
 }
 
 func (r *statsReader) beginStatus(ctx context.Context) (<-chan struct{}, func() *ipnstate.Status) {

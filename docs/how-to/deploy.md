@@ -75,7 +75,8 @@ Verify:
 curl -s http://127.0.0.1:9109/healthz
 ```
 
-The answer is `ok`. Open `http://127.0.0.1:9109/` for the status page.
+The answer is `ok`. Open `http://127.0.0.1:9109/` for the
+monitor UI, or for the status page when the UI is off.
 To run every check once and exit non-zero on failure, use
 `./bin/tail-watch --once --config examples/tail-watch.yaml`.
 

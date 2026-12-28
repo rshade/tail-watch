@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// runRouteForm evaluates the route-form block of app.js followed by tail
+// runRouteForm evaluates the route-form block of lib.js followed by tail
 // under bun or node and returns what tail printed. It skips when neither
 // runtime is installed.
 func runRouteForm(t *testing.T, tail string) []byte {
@@ -20,7 +20,7 @@ func runRouteForm(t *testing.T, tail string) []byte {
 			t.Skip("neither bun nor node is installed")
 		}
 	}
-	src, err := os.ReadFile("ui/app.js")
+	src, err := os.ReadFile("ui/lib.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func runRouteForm(t *testing.T, tail string) []byte {
 	start := strings.Index(text, "// --- route form")
 	end := strings.Index(text, "// --- end route form ---")
 	if start < 0 || end < start {
-		t.Fatal("route form block not found in app.js")
+		t.Fatal("route form block not found in lib.js")
 	}
 	out, err := exec.CommandContext(t.Context(), runtime, "-e", text[start:end]+"\n"+tail+"\n").CombinedOutput()
 	if err != nil {

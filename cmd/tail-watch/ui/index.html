@@ -34,7 +34,8 @@
           <th scope="col">State</th>
           <th scope="col">Monitor</th>
           <th scope="col">Address</th>
-          <th scope="col">Site</th>
+          <th scope="col">Stats</th>
+          <th scope="col" class="site-col">Site</th>
           <th scope="col">Routing</th>
           <th scope="col">Checks</th>
           <th scope="col">Source</th>
@@ -46,6 +47,12 @@
   </div>
   <p id="empty" class="empty" hidden>No monitors yet.<span class="write-hint"> Add one to start checking a device.</span></p>
   </section>
+
+  <section id="view-detail" hidden>
+    <a class="back" href="#monitors">← All monitors</a>
+    <div id="detail"></div>
+  </section>
+  <div id="tip" role="tooltip" hidden></div>
 
   <section id="view-routes" hidden>
     <h2>Sinks</h2>

@@ -65,7 +65,8 @@ outside the config. Never put it in the YAML.
      route mention falls back to `mention_on_page`. A group prints each
      distinct page-down mention once, in queue order.
    - `status_url` turns each target line into a link to
-     `<status_url>/#<target>`.
+     `<status_url>/#<target>`. With the monitor UI on, that link
+     opens the monitor's page, so set it to the address you open the UI at.
    - `group_wait` batches events that arrive together into one message.
    - `queue: disk` needs `collector.state_dir`. With the default
      `queue: memory`, an event still waiting in the group window is lost when

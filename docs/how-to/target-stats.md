@@ -1,7 +1,8 @@
 # Show machine and Tailscale stats
 
 Show what a machine and its tailscaled are doing now, beside the monitor.
-Readings never change an alert, and they are not stored.
+Readings never change an alert. The last 30 minutes are kept in memory, and
+nothing is written to disk.
 
 The meaning of each figure, the read limits and every failure reason are in
 [Stats](../reference/stats.md).
@@ -59,16 +60,16 @@ Port `5252` is also the node's read-only web client. Grant it to
 
 ## Verify
 
-1. Open the monitor list. Each YAML monitor that lists `stats` has a
-   **Stats** button. A monitor with no sources has none. Viewers and editors
-   both see the button.
-2. Click **Stats**. Before the first read the row says
+1. Open the monitor list. After the first read, a monitor that lists
+   `node_exporter` shows CPU, memory and disk in the **Stats** column.
+2. Click the monitor's name. Before the first read its page says
    `Waiting for the first reading.`
-3. Wait for the next read (every 15 seconds). Gauges appear on the first
-   reading. Rates show `…` until the second reading, then a number.
-4. Stop `node_exporter`. The monitor stays in its alert state, no event is
-   sent, and the Host line names the read failure. Start it again and the
-   figures return. The log has one `stats source unavailable` and one
+3. Wait for the next read (every 15 seconds). Rates show `…` until the second
+   reading, then a number, and the trends start to grow.
+4. Stop `node_exporter`. The monitor stays in its alert state and no event is
+   sent. The list says `node_exporter not running`, and the monitor's page
+   names the read failure. Start it again: the figures return, with a gap in
+   each trend. The log has one `stats source unavailable` and one
    `stats source recovered`.
 
 A full disk, a high CPU reading, or an ACL drop does not send an event.

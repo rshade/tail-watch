@@ -21,17 +21,16 @@ func checkRow(typ string, overrides map[string]string) map[string]string {
 }
 
 // runAppJSBlock evaluates one pure block of app.js, from startMark up to but
-// not including endMark, followed by tail. It skips when neither bun nor node
-// is installed.
+// not including endMark, followed by tail.
 func runAppJSBlock(t *testing.T, startMark, endMark, tail string) []byte {
 	t.Helper()
-	runtime, err := exec.LookPath("bun")
-	if err != nil {
-		if runtime, err = exec.LookPath("node"); err != nil {
-			t.Skip("neither bun nor node is installed")
-		}
-	}
-	src, err := os.ReadFile("ui/app.js")
+	return runJS(t, jsBlock(t, "ui/app.js", startMark, endMark)+tail)
+}
+
+// jsBlock returns the pure block of a UI script between two marker comments.
+func jsBlock(t *testing.T, file, startMark, endMark string) string {
+	t.Helper()
+	src, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,9 +38,22 @@ func runAppJSBlock(t *testing.T, startMark, endMark, tail string) []byte {
 	start := strings.Index(text, startMark)
 	end := strings.Index(text, endMark)
 	if start < 0 || end < start {
-		t.Fatalf("block %q not found in app.js", startMark)
+		t.Fatalf("block %q not found in %s", startMark, file)
 	}
-	out, err := exec.CommandContext(t.Context(), runtime, "-e", text[start:end]+"\n"+tail+"\n").CombinedOutput()
+	return text[start:end] + "\n"
+}
+
+// runJS evaluates src and returns what it printed. It skips when neither bun
+// nor node is installed.
+func runJS(t *testing.T, src string) []byte {
+	t.Helper()
+	runtime, err := exec.LookPath("bun")
+	if err != nil {
+		if runtime, err = exec.LookPath("node"); err != nil {
+			t.Skip("neither bun nor node is installed")
+		}
+	}
+	out, err := exec.CommandContext(t.Context(), runtime, "-e", src+"\n").CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

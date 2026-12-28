@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// runSilenceJS evaluates the silence block of app.js followed by tail under
+// runSilenceJS evaluates the silence block of lib.js followed by tail under
 // bun or node and returns what tail printed. It skips when neither runtime
 // is installed. TZ=UTC makes the local clock in silenceNote fixed.
 func runSilenceJS(t *testing.T, tail string) []byte {
@@ -21,7 +21,7 @@ func runSilenceJS(t *testing.T, tail string) []byte {
 			t.Skip("neither bun nor node is installed")
 		}
 	}
-	src, err := os.ReadFile("ui/app.js")
+	src, err := os.ReadFile("ui/lib.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func runSilenceJS(t *testing.T, tail string) []byte {
 	start := strings.Index(text, "// --- silence: pure, no DOM; ui_silences_test.go runs this block ---")
 	end := strings.Index(text, "// --- end silence ---")
 	if start < 0 || end < start {
-		t.Fatal("silence block not found in app.js")
+		t.Fatal("silence block not found in lib.js")
 	}
 	cmd := exec.CommandContext(t.Context(), runtime, "-e", text[start:end]+"\n"+tail+"\n")
 	cmd.Env = silenceJSEnv()

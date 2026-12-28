@@ -42,8 +42,9 @@ suppressed NAS shown as "behind nyc-router"](docs/images/monitor-ui-list.png)
   beside a status page at `/`, and an optional dead-man's-switch heartbeat pings an
   external URL so a dead collector still alerts.
 - **An opt-in monitor UI** to add, edit and delete monitors and notification
-  routes, and to silence a monitor during maintenance, on a running collector,
-  with optional viewer and editor roles from your tailnet policy.
+  routes, to silence a monitor during maintenance, and to show current machine
+  and Tailscale readings beside a monitor, on a running collector, with
+  optional viewer and editor roles from your tailnet policy.
 - **One static binary and one YAML file.** It is also a container image, and it can
   run as a sidecar in a Kubernetes ProxyGroup.
 

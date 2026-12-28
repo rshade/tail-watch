@@ -204,6 +204,7 @@ Local-only mode changes what the loader accepts:
 - A `dns:` check on `100.100.100.100` or `fd7a:115c:a1e0::53` is rejected. A
   `dns:` check on any other address is allowed.
 - `ui: true` is rejected, and so is the `--ui` flag.
+- Any `stats` entry is rejected (`stats is not valid in local-only mode`).
 - `collector.authorization` is rejected.
 - `collector.setec` is rejected.
 - `url_setec`, `secret_setec`, `headers_setec`, and `heartbeat.url_setec`
@@ -252,6 +253,7 @@ Constraints are checked on each target after defaults and overrides are merged.
 | `parent` | string | no | empty | Name of another target whose only check is `icmp` or `tsping`. |
 | `insecure_tls` | bool | no | `false` | Skip certificate verification for `http:` and `tls:` checks on this target. A `tls:` check still enforces the leaf's dates. |
 | `http_headers` | map of string to string | no | empty | Non-secret headers added to every `http:` check on this target. See [`http:<url>`](checks.md#httpurl). |
+| `stats` | list of strings | no | empty | Exporters to read for the monitor UI: `node_exporter`, `node_exporter:<port>`, or `tailscale`. See [Stats](stats.md). |
 | `interval` | duration | no | `defaults.interval` | Time between runs of each check. |
 | `timeout` | duration | no | `defaults.timeout` | Per-run cancellation time. |
 | `fail_threshold` | integer | no | `defaults.fail_threshold` | Consecutive failures that mark the target `DOWN`. |
@@ -263,6 +265,10 @@ Rules enforced across targets:
 
 - `tsping` and `key-expiry` are invalid when `network` is `local`. `key-expiry` also
   rejects a literal non-Tailscale IP address.
+- `tailscale` in `stats` is invalid when `network` is `local`, and on a literal
+  non-Tailscale IP (`tailscale stats require the node's Tailscale address`).
+  `node_exporter` is allowed on both. A duplicate kind is rejected, including
+  two `node_exporter` ports. See [Stats](stats.md).
 - A `dns:` check on the Tailscale resolver address (`100.100.100.100` or
   `fd7a:115c:a1e0::53`) is invalid when `network` is `local`
   (`dns on the Tailscale resolver address is not valid for network local`) and

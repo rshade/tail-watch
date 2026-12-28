@@ -53,6 +53,9 @@ type app struct {
 	// once is true for --once. That command still builds an alerter, so the
 	// collector health watch reads this flag on its own.
 	once bool
+	// stats reads configured exporters while the UI is on. It stays nil
+	// when the UI is off, for --once, and when no target lists stats.
+	stats *statsReader //exhaustruct:optional
 	// dynamic holds the entries read from targets.json when the UI is on.
 	dynamic []dynamicTarget
 	// uiRoutes holds the entries read from routes.json when the UI is on.
@@ -167,6 +170,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if *flags.once {
 		a.once = true
+	}
+	a.warnStatsWithoutUI()
+	if a.once {
 		return a.runOnce()
 	}
 	if notifyErr := a.buildNotifier(); notifyErr != nil {
@@ -631,6 +637,7 @@ func (a *app) runServer() int {
 	defer stop()
 	p := prober.New().WithSpread(true).WithMetricNamespace("tailwatch")
 	probes := a.schedule(ctx, p)
+	a.startStats(ctx)
 	if hb := a.cfg.Heartbeat; hb != nil {
 		beat := newHeartbeat(*hb, a.clock, a.log, a.env, a.alerts.FirstRoundDone(), a.metricRegisterer())
 		go beat.run(ctx)
@@ -701,6 +708,7 @@ func (a *app) mountMonitorUI(mux *http.ServeMux) {
 		mgr.closeIncident = a.notify.closeRemoved
 		mgr.published = &a.notify.routes
 	}
+	mgr.stats = a.stats
 	a.installCallerResolver(mgr)
 	mgr.routes(mux)
 	mux.Handle("/ui/", uiHandler())
@@ -739,6 +747,37 @@ func (a *app) installCallerResolver(mgr *monitorManager) {
 	if auth.On() {
 		mgr.authorize = mgr.authorizeRequest
 	}
+}
+
+// warnStatsWithoutUI logs once when stats are configured and nothing will
+// show them. --once forces the UI off, so it takes the same path and does
+// not start a reader.
+func (a *app) warnStatsWithoutUI() {
+	if a == nil || a.ui || !targetsHaveStats(a.cfg) {
+		return
+	}
+	a.log.Warn(logStatsUIOff)
+}
+
+// startStats reads exporters only while the UI is on and a target lists
+// stats. The reader stops when ctx is cancelled. It holds no prober, alerter
+// or notifier.
+func (a *app) startStats(ctx context.Context) {
+	if a == nil || a.once || !a.ui || a.env == nil || !targetsHaveStats(a.cfg) {
+		return
+	}
+	// A nil *tsResolver stored in the interface is not a nil interface, and
+	// the reader would panic on the first name. Pass a real nil instead.
+	var resolver statsResolver
+	if a.resolver != nil {
+		resolver = a.resolver
+	}
+	a.stats = newStatsReader(a.log, a.env, resolver, a.clock, func() []Target {
+		return a.cfg.Targets
+	}, func(c context.Context) (*ipnstate.Status, error) {
+		return a.env.LocalClient().Status(c)
+	})
+	go a.stats.run(ctx)
 }
 
 // localOnlyIdentity sets the payload identity from the hostname and logs it.

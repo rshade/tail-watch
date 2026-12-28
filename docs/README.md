@@ -24,6 +24,8 @@ need to do.
 - [Watch a Kubernetes ProxyGroup](how-to/kubernetes-proxygroup.md): an opt-in
   sidecar in the operator's proxy pods.
 - [Manage monitors in the UI](how-to/monitor-ui.md)
+- [Show machine and Tailscale stats](how-to/target-stats.md): current
+  readings from `node_exporter` and tailscaled, beside a monitor.
 - [Silence a monitor](how-to/silence-a-monitor.md): withhold pages for one
   monitor for up to 24 hours.
 - [Expose the UI as a Tailscale Service](how-to/monitor-ui-service.md): an
@@ -50,6 +52,7 @@ need to do.
 - [Configuration](reference/config.md)
 - [Command line](reference/cli.md)
 - [Checks](reference/checks.md)
+- [Stats](reference/stats.md)
 - [Metrics](reference/metrics.md)
 - [Event payload](reference/payload.md)
 

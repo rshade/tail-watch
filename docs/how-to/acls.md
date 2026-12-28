@@ -41,7 +41,12 @@ Steps:
    Replace `tag:router`, `tag:server` and `10.20.0.0/16` with your own tags
    and subnets. Each `tcp:<port>` in a target's checks needs a matching
    entry, and `icmp:*` covers `icmp` checks. A `dns:` check needs `udp:53`
-   and `tcp:53` to its resolver.
+   and `tcp:53` to its resolver. A target's `stats` list needs `tcp:9100`
+   (or the port in `node_exporter:<port>`) and, for `tailscale`, `tcp:5252`
+   on that node. Port `5252` is also the node's read-only web client, so
+   grant it to `tag:monitor` only. A missing grant shows up as a stats
+   timeout, not as a down alert. See
+   [Show machine and Tailscale stats](target-stats.md).
 
 3. If a notification receiver is a node on your tailnet, grant the collector
    access to it. Sinks use the host's ordinary routing table, so the

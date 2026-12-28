@@ -2,6 +2,15 @@
 
 <!-- markdownlint-disable MD024 -->
 
+## Unreleased
+
+### Added
+
+- Optional per-target `stats` readings from `node_exporter` and tailscaled's
+  client metrics, shown beside a monitor in the UI. A reading never changes
+  an alert and is not stored. The UI must be on; `--once` does not read.
+  See [Show machine and Tailscale stats](docs/how-to/target-stats.md).
+
 ## 0.4.0 - 2026-12-21
 
 ### Added

@@ -105,6 +105,9 @@ type Target struct {
 	FlapWindow       time.Duration
 	Network          Network
 	Checks           []check
+	// Stats lists exporter readings shown in the monitor UI. It does not
+	// affect checks or alerts. A nil slice means the target lists none.
+	Stats []statsSource //exhaustruct:optional
 	// Implicit is set for a reachability target created by dependency learning.
 	Implicit bool
 	// Dynamic is set for a monitor created through the monitor API.
@@ -198,23 +201,23 @@ type rawDefaults struct {
 }
 
 type rawTarget struct {
-	Name             string       `yaml:"name"`
-	Addr             string       `yaml:"addr"`
-	Site             string       `yaml:"site"`
-	Severity         string       `yaml:"severity"`
-	Route            string       `yaml:"route"`
-	Parent           string       `yaml:"parent"`
-	InsecureTLS      bool         `yaml:"insecure_tls"`
-	Interval         yamlDuration `yaml:"interval"`
-	Timeout          yamlDuration `yaml:"timeout"`
-	FailThreshold    *int         `yaml:"fail_threshold"`
-	RecoverThreshold *int         `yaml:"recover_threshold"`
-	FlapLimit        *int         `yaml:"flap_limit"`
-	FlapWindow       yamlDuration `yaml:"flap_window"`
-	Network          string       `yaml:"network"`
-	Checks           []string     `yaml:"checks"`
-
-	HTTPHeaders map[string]string `yaml:"http_headers"`
+	Name             string            `yaml:"name"`
+	Addr             string            `yaml:"addr"`
+	Site             string            `yaml:"site"`
+	Severity         string            `yaml:"severity"`
+	Route            string            `yaml:"route"`
+	Parent           string            `yaml:"parent"`
+	InsecureTLS      bool              `yaml:"insecure_tls"`
+	Interval         yamlDuration      `yaml:"interval"`
+	Timeout          yamlDuration      `yaml:"timeout"`
+	FailThreshold    *int              `yaml:"fail_threshold"`
+	RecoverThreshold *int              `yaml:"recover_threshold"`
+	FlapLimit        *int              `yaml:"flap_limit"`
+	FlapWindow       yamlDuration      `yaml:"flap_window"`
+	Network          string            `yaml:"network"`
+	Checks           []string          `yaml:"checks"`
+	Stats            []string          `yaml:"stats"` //exhaustruct:optional
+	HTTPHeaders      map[string]string `yaml:"http_headers"`
 }
 
 // yamlDuration parses Go duration strings. A decode problem is stored
@@ -469,6 +472,7 @@ func resolveTarget(
 		Network:          NetworkTailnet,
 
 		Checks:   nil,
+		Stats:    nil,
 		Implicit: false,
 		Dynamic:  false,
 		StableID: "",
@@ -500,6 +504,7 @@ func resolveTarget(
 	}
 	applyRoute(errs, loc, rt, routes, &t)
 	resolveNetwork(errs, loc, rt.Network, rules.localOnly, &t)
+	resolveStats(errs, loc, rt.Stats, &t, rules.localOnly)
 
 	applyDur(errs, loc+".interval", rt.Interval, &t.Interval)
 	applyDur(errs, loc+".timeout", rt.Timeout, &t.Timeout)

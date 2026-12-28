@@ -48,8 +48,10 @@ exists. This is a project rule, not a preference.
 
 ## Technical Boundaries ("Hard No's")
 
-- **Not an NMS.** It detects up or down. No interface counters, bandwidth graphs or
-  general SNMP polling.
+- **Not an NMS.** It detects up or down. Current readings from exporters the
+  operator already runs (`node_exporter`, tailscaled client metrics) may be
+  shown beside a monitor. No history, no graphs, no alerts on those readings,
+  no agent, and no SNMP polling.
 - **No changes to tailscaled or the control server.** It is a client of the LocalAPI
   (Status, Ping, WatchIPNBus) and adds nothing to tailscaled's dependency graph.
 - **No `tailscaled` in the container image.** The published image carries only the

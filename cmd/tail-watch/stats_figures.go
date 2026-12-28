@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -89,8 +90,15 @@ type seriesDelta struct {
 
 // parseExposition reads a Prometheus text body. A body that is not text
 // returns an error. An empty body is an empty scrape. NaN and infinite samples
-// are valid text but not valid JSON, so they are treated as missing.
-func parseExposition(r io.Reader, at time.Time) (scrape, error) {
+// are valid text but not valid JSON, so they are treated as missing. The parser
+// can panic on a malformed body, which must not end the collector, so a panic
+// is returned as an error.
+func parseExposition(r io.Reader, at time.Time) (_ scrape, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("parsing metrics: %v", p)
+		}
+	}()
 	dec := expfmt.SampleDecoder{
 		Dec:  expfmt.NewDecoder(r, expfmt.FmtText),
 		Opts: &expfmt.DecodeOptions{Timestamp: 0},
@@ -98,12 +106,12 @@ func parseExposition(r io.Reader, at time.Time) (scrape, error) {
 	out := scrape{at: at, series: nil, families: map[string]bool{}}
 	for {
 		var vec model.Vector
-		err := dec.Decode(&vec)
-		if errors.Is(err, io.EOF) {
+		decodeErr := dec.Decode(&vec)
+		if errors.Is(decodeErr, io.EOF) {
 			return out, nil
 		}
-		if err != nil {
-			return scrape{}, err
+		if decodeErr != nil {
+			return scrape{}, decodeErr
 		}
 		for _, sample := range vec {
 			name := string(sample.Metric[model.MetricNameLabel])

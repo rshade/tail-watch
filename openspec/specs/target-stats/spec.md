@@ -222,6 +222,11 @@ figures. `not_metrics` covers a body that does not parse and one with no `node_`
 - **WHEN** the tailnet policy does not allow the collector to reach port 9100
 - **THEN** the source reports `timeout`
 
+#### Scenario: Body that crashes the parser
+
+- **WHEN** an exporter's response makes the metrics parser panic
+- **THEN** the source reports `not_metrics` and the collector keeps running
+
 #### Scenario: Another exporter on the port
 
 - **WHEN** `windows_exporter` answers on the configured port

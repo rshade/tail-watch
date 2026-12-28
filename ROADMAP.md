@@ -59,6 +59,9 @@ Phase 2 of the original design, ordered by value to an operator who already runs
 - [ ] GitOps config export (`tail-watch export-config` and UI YAML export): emit dynamic
   targets and routes from `targets.json` and `routes.json` as Git-ready YAML without
   ever exporting resolved secret values [S]
+- [x] Target stats: current host and tailscaled readings beside a monitor, from
+  `node_exporter` and the node's web client. No history, no graphs, and no
+  alerts on a reading. OpenSpec change `add-target-stats` [M]
 - [x] Time-bounded maintenance silences: local, `WhoIs`-audited, `editor`-gated
   per-target silences (`POST /api/v1/silences`, UI mute control, persisted in
   `state_dir`) with mandatory expiry and alert-on-expiry if still down. Strictly
@@ -162,7 +165,8 @@ Phase 3 and deferred ideas.
 From [CONTEXT.md](CONTEXT.md). An item that crosses one needs that boundary revisited
 first.
 
-- Not an NMS: up or down only.
+- Not an NMS: up or down, plus current readings from exporters the operator
+  already runs. No history, graphs, alerts on those readings, agents, or SNMP.
 - No changes to tailscaled or the control server.
 - No shared state between collectors.
 - Secrets only in `*_env` / `*_file` keys (and `*_setec`);

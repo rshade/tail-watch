@@ -49,7 +49,8 @@ one object per line, on stderr. At `debug`, every check result is logged.
 
 Runs the preflight, runs every check of every configured target once, prints one
 line per result, and exits. It starts no HTTP server, builds no notifier, resolves
-no secrets, does not contact a setec server, sends no heartbeat, and ignores the UI.
+no secrets, does not contact a setec server, sends no heartbeat, ignores the UI,
+and does not read `stats`.
 
 ```text
 <target> <check> ok <latency>
@@ -76,8 +77,9 @@ collector makes no LocalAPI call, logs its hostname and local-only mode, and
 schedules its checks.
 
 It logs a warning, and continues, when the node lacks `tag:monitor`, when an exit
-node is active, when a webhook sink has no secret, and when the UI is reachable
-beyond loopback.
+node is active, when a webhook sink has no secret, when the UI is reachable
+beyond loopback, and when a target lists `stats` while the UI is off
+(`stats are configured but the UI is off; not reading them`).
 
 ## `check-config`
 
@@ -174,6 +176,7 @@ Served on the listen address by the collector, not under `--once`.
 | `/ui/` | Monitor UI. `404` unless the UI is on. Not covered by the role check. |
 | `/api/v1/me` | Monitor API: `GET` the caller's login, node, tags, role and `identified`. `200` with `role: ""` when no role was granted, and `identified: false` when tailscaled could not identify the caller. With authorization off, `authorization` is false and `role` is `editor`. |
 | `/api/v1/targets` | Monitor API: `GET` list, `POST` create. `404` unless the UI is on. |
+| `/api/v1/stats` | Monitor API: `GET` the latest stats, keyed by target name. `{}` when nothing is stored. `404` unless the UI is on. See [Stats](../reference/stats.md). |
 | `/api/v1/targets/{name}` | Monitor API: `PUT` replace, `DELETE` remove. |
 | `/api/v1/validate` | Monitor API: `POST` validate a monitor without saving it. |
 | `/api/v1/probe` | Monitor API: `POST` validate a monitor, then run each of its checks once without saving it. Authorized and audited like a write. |
@@ -221,7 +224,7 @@ that fails them is `415` or `403` and changes nothing.
 
 With `collector.authorization` unset, every request that reaches the listener
 is permitted. With it set, `GET /api/v1/targets`, `/peers`, `/routes`,
-`/sinks` and `/silences` need `viewer`. `POST`, `PUT` and `DELETE` on targets
+`/sinks`, `/silences` and `/stats` need `viewer`. `POST`, `PUT` and `DELETE` on targets
 and routes, `POST` and `DELETE` on silences, `POST /api/v1/validate`,
 `POST /api/v1/probe` and `POST /api/v1/route-preview` need `editor`. A missing
 role is `403` with an `errors` list that names the

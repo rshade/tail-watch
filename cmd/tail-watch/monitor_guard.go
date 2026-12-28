@@ -126,6 +126,7 @@ func sameOrigin(r *http.Request) bool {
 func (m *monitorManager) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/me", m.handleMe)
 	mux.HandleFunc("GET /api/v1/targets", m.guardRead(m.handleList))
+	mux.HandleFunc("GET /api/v1/stats", m.guardRead(m.handleStats))
 	mux.HandleFunc("GET /api/v1/peers", m.guardRead(m.handlePeers))
 	mux.HandleFunc("POST /api/v1/targets", m.guard(m.handleCreate, "create"))
 	mux.HandleFunc("PUT /api/v1/targets/{name}", m.guard(m.handleReplace, "replace"))

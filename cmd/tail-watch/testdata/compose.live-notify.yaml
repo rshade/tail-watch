@@ -8,6 +8,7 @@
 #   lan-router icmp    subnet router for 10.10.53.0/24, answering 10.10.53.1
 #   fx-tls     tls     nginx on 8443 in fx-http's namespace, stopped to fail
 #   fx-dns     dns     a UDP responder bound to 10.10.53.1:53 in lan-router's namespace; edit its zone file
+#   fx-node    stats   node_exporter on :9100 in lan-router's namespace (also 10.10.53.1)
 #   receiver           a webhook and heartbeat receiver on 127.0.0.1:9200 beside the collector
 #
 # Required: TS_FX_PREFIX, TS_KEY_ICMP, TS_KEY_TSPING, TS_KEY_TCP, TS_KEY_HTTP,
@@ -137,6 +138,15 @@ services:
     volumes:
       - peer-run:/var/run/tailscale:ro
       - ${TAIL_WATCH_PEER_CONFIG_FILE:-/dev/null}:/etc/tail-watch/tail-watch.yaml:ro
+
+  # node_exporter for the stats demo, in lan-router's network namespace, so
+  # both the node's Tailscale address and 10.10.53.1 answer :9100. The
+  # tailscale source is the same node's web client, which live-stack.sh
+  # enables; this service does not listen on 5252. No TestLive* test starts it.
+  fx-node:
+    image: prom/node-exporter:v1.13.1
+    network_mode: service:lan-router
+    depends_on: [lan-router]
 
   # A DNS responder for dns: checks, in lan-router's network namespace. It
   # binds 10.10.53.1:53 so replies come from the address the client queried,

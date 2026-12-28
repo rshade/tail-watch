@@ -10,7 +10,8 @@ import (
 
 // TestLiveStackDemoConfig loads the demo config scripts/live-stack.sh up
 // writes, with fixture addresses filled in. The demo exists to exercise every
-// feature, so a new check kind fails here until the demo uses it.
+// feature, so a new check kind fails here until the demo uses it, and so does
+// a missing stats source.
 func TestLiveStackDemoConfig(t *testing.T) {
 	t.Parallel()
 	tmpl, err := os.ReadFile(filepath.Join("testdata", "live-stack-demo.yaml"))
@@ -52,8 +53,30 @@ func TestLiveStackDemoConfig(t *testing.T) {
 			t.Errorf("no demo target uses a %s check", kind)
 		}
 	}
+	nodeExporter, tailscaleStats := demoStatsSources(t, cfg.Targets)
+	if !nodeExporter || !tailscaleStats {
+		t.Errorf("demo config stats: node_exporter=%v tailscale=%v", nodeExporter, tailscaleStats)
+	}
 	if !parent || !route || !cfg.Collector.UI || cfg.Heartbeat == nil || len(cfg.Sinks) == 0 {
 		t.Errorf("demo config lost a feature: parent=%v route=%v ui=%v heartbeat=%v sinks=%d",
 			parent, route, cfg.Collector.UI, cfg.Heartbeat != nil, len(cfg.Sinks))
 	}
+}
+
+func demoStatsSources(t *testing.T, targets []Target) (bool, bool) {
+	t.Helper()
+	var nodeExporter, tailscaleStats bool
+	for _, tg := range targets {
+		for _, src := range tg.Stats {
+			switch src.Kind {
+			case statsNodeExporter:
+				nodeExporter = true
+			case statsTailscale:
+				tailscaleStats = true
+			default:
+				t.Errorf("demo target %s has unknown stats source %q", tg.Name, src.Kind)
+			}
+		}
+	}
+	return nodeExporter, tailscaleStats
 }

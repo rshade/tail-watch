@@ -71,6 +71,9 @@ type monitorManager struct {
 	silences *silenceStore
 	// degrade tracks path/latency warnings for list views and dynamic edits.
 	degrade *degradeTracker
+	// stats is the exporter reader. Nil when no target lists stats; the
+	// endpoint still answers {}.
+	stats *statsReader //exhaustruct:optional
 
 	mu           sync.Mutex
 	yaml         []Target
@@ -156,6 +159,9 @@ type monitorView struct {
 	Degraded []degradedView `json:"degraded,omitempty"`
 
 	HTTPHeaders map[string]string `json:"http_headers,omitempty"`
+	// Stats is the configured source list, as written in the config. It is
+	// omitted when the target lists none. The UI cannot set it.
+	Stats []string `json:"stats,omitempty"` //exhaustruct:optional
 }
 
 func viewOf(t Target) monitorView {
@@ -174,7 +180,7 @@ func viewOf(t Target) monitorView {
 		FailThreshold: t.FailThreshold, RecoverThreshold: t.RecoverThreshold, FlapLimit: t.FlapLimit,
 		FlapWindow: t.FlapWindow.String(), Network: string(t.Network), Checks: checks,
 		Source: source, Readonly: !t.Dynamic, State: "", Dependents: nil, Definition: nil,
-		Silence: nil, Degraded: nil,
+		Silence: nil, Degraded: nil, Stats: statsNames(t.Stats),
 	}
 }
 
@@ -598,6 +604,16 @@ func (m *monitorManager) warnUnresolved(r *http.Request, err error) {
 		return
 	}
 	m.log.WarnContext(r.Context(), "ui caller unresolved", "remote", r.RemoteAddr, "err", err.Error())
+}
+
+// handleStats returns the latest in-memory readings. An empty object is the
+// state before the first reading and the state when no target lists stats.
+func (m *monitorManager) handleStats(w http.ResponseWriter, _ *http.Request) {
+	snap := map[string]statsTargetView{}
+	if m != nil && m.stats != nil {
+		snap = m.stats.snapshot()
+	}
+	writeJSON(w, http.StatusOK, snap)
 }
 
 func (m *monitorManager) handleList(w http.ResponseWriter, r *http.Request) {

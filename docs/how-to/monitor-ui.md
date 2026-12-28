@@ -136,6 +136,14 @@ Steps:
 
 5. To delete, click **Delete** and confirm. Deleting a `DOWN` monitor asks
    first, and says its open incident closes.
+6. A YAML monitor that lists `stats` has a **Stats** button, for viewers and
+   editors. Monitors created here have none: a `stats` field on a create or
+   replace is rejected. The row starts closed. Open it for the current Node,
+   Host and Tailscale readings. Before the first read it says
+   `Waiting for the first reading.` Figures update in place and the row stays
+   open. A reading never changes the monitor's state. What to configure, and
+   what each figure means, is in
+   [Show machine and Tailscale stats](target-stats.md).
 
    ![The delete confirmation for a down monitor.](../images/monitor-ui-delete-down.png)
 

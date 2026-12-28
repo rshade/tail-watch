@@ -37,6 +37,11 @@ print to stderr and exit 1; log lines are JSON on stderr.
 | `cannot read silences.json` (an error) | The file could not be read or decoded. tail-watch started with no silences | The next silence write replaces the file. See [Silence a monitor](silence-a-monitor.md) |
 | `skipping silence in silences.json` (a warning, `reason`) | An entry could not be decoded, was expired, named no listed monitor, or was invalid, and was ignored; the other entries still load | Read `reason` on the log line. See [Silence a monitor](silence-a-monitor.md) |
 | `webhook sink is unsigned: no secret_env, secret_file or secret_setec` (a warning) | A webhook sink has no HMAC key | Add `secret_env` or `secret_setec`. See [Webhook](webhook-sink.md) and [setec](setec-secrets.md) |
+| `stats are configured but the UI is off; not reading them` (a warning) | A target lists `stats` and the UI is off, including under `--once` | Turn the UI on, or remove `stats`. Nothing is read until the UI is on. See [Stats](../reference/stats.md) |
+| `stats is not valid in local-only mode` | `collector.local_only: true` and a target lists `stats` | Remove `stats`. Local-only mode has no UI. See [Local-only mode](../reference/config.md#local-only-mode) |
+| `tailscale stats require the node's Tailscale address` | `stats` lists `tailscale` on `network: local` or on a literal non-Tailscale IP | Use the node's Tailscale IP or MagicDNS name, or list only `node_exporter`. See [Stats](../reference/stats.md) |
+| `stats source unavailable` (a warning, `target`, `source`, `reason`) | A listed exporter could not be read, or the reason changed. A repeat of the same reason is not logged again | Read `reason`. `timeout` is often a missing grant; `refused` on `tailscale` means the web client is off (`tailscale set --webclient`). The monitor's alert state does not change. See [Stats](../reference/stats.md) |
+| `stats source recovered` (informational) | A source that was failing was read again | Nothing. Rates wait until the next reading |
 
 ## Check failures
 

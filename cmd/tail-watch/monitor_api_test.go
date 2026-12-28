@@ -1271,6 +1271,7 @@ func TestMountMonitorUI(t *testing.T) {
 			{"GET", "/ui/"}, {"GET", "/api/v1/targets"}, {"POST", "/api/v1/targets"},
 			{"POST", "/api/v1/probe"}, {"GET", "/api/v1/peers"}, {"GET", "/ui/app.js"},
 			{"GET", "/api/v1/routes"}, {"POST", "/api/v1/routes"},
+			{"GET", "/api/v1/stats"},
 			{"PUT", "/api/v1/routes/db-team"}, {"DELETE", "/api/v1/routes/db-team"},
 			{"GET", "/api/v1/sinks"}, {"POST", "/api/v1/route-preview"},
 		} {
@@ -1425,6 +1426,7 @@ func TestAuthorizationByRole(t *testing.T) {
 	t.Parallel()
 	reads := []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/targets"},
+		{http.MethodGet, "/api/v1/stats"},
 		{http.MethodGet, "/api/v1/peers"},
 		{http.MethodGet, "/api/v1/routes"},
 		{http.MethodGet, "/api/v1/sinks"},

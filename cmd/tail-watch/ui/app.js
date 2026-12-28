@@ -14,7 +14,7 @@ const app = {
   monitors: [], routes: [], sinks: [], signature: "", editing: null, deleting: null, probeSave: null,
   lastOk: true, peers: [], pickedName: "", checks: [], routingGen: 0, routingTouched: false,
   previewGen: 0, previewTimer: 0, routeEditing: null, routeDeleting: null, me: null,
-  silencing: null,
+  silencing: null, stats: null, statsFailed: false,
 };
 
 async function api(method, path, body) {
@@ -62,6 +62,220 @@ function denialMessage(status, body) {
   return "The tailnet policy refused this request.";
 }
 // --- end role ---
+
+// --- stats: pure, no DOM; ui_stats_test.go runs this block ---
+const STATS_METER_QUIET = 75;
+const STATS_METER_DOWN = 90;
+const STATS_KEY_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+const STATS_REASONS = {
+  timeout: "timed out. Check the tailnet policy grant for this port.",
+  refused: "connection refused. Check that the exporter is running, or run tailscale set --webclient.",
+  unreachable: "the host could not be reached.",
+  unresolved: "the name did not resolve.",
+  not_tailscale: "the address is not a Tailscale IP.",
+  http_status: "The exporter returned an HTTP error.",
+  too_large: "the response was too large to read.",
+  not_metrics: "the response was not Prometheus metrics from this exporter.",
+};
+
+function hasStats(monitor) {
+  return Boolean(monitor && Array.isArray(monitor.stats) && monitor.stats.length > 0);
+}
+
+function statsPart(text, emphasis, meter, tone) {
+  return {
+    text: String(text),
+    emphasis: Boolean(emphasis),
+    meter: typeof meter === "number" ? meter : null,
+    tone: tone || "",
+  };
+}
+
+function statsNow(now) {
+  if (now instanceof Date) return now.getTime();
+  if (typeof now === "number") return now;
+  return Date.now();
+}
+
+function formatNum(n) {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "";
+  const text = (Math.round(n * 10) / 10).toFixed(1);
+  return text.endsWith(".0") ? text.slice(0, -2) : text;
+}
+
+function meterTone(pct) {
+  if (typeof pct !== "number") return "";
+  if (pct >= STATS_METER_DOWN) return "down";
+  if (pct >= STATS_METER_QUIET) return "quiet";
+  return "";
+}
+
+function formatBits(n) {
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${formatNum(n / 1e9)} Gbps`;
+  if (abs >= 1e6) return `${formatNum(n / 1e6)} Mbps`;
+  if (abs >= 1e3) return `${formatNum(n / 1e3)} kbps`;
+  return `${formatNum(n)} bps`;
+}
+
+function formatUptime(secs) {
+  const s = Math.max(0, Math.floor(secs));
+  const days = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m`;
+  return `${s}s`;
+}
+
+function presentPart(source, key, build) {
+  if (!source || !Object.hasOwn(source, key)) return null;
+  return build(source[key]);
+}
+
+function percentPart(label, value) {
+  if (value === null) return statsPart(`${label} …`, false);
+  if (typeof value !== "number") return null;
+  return statsPart(`${label} ${formatNum(value)}%`, false, value, meterTone(value));
+}
+
+function bitsPart(label, value) {
+  if (value === null) return statsPart(`${label} …`, false);
+  if (typeof value !== "number") return null;
+  return statsPart(`${label} ${formatBits(value)}`, false);
+}
+
+function countPart(label, value) {
+  if (value === null) return statsPart(`${label} …`, false);
+  if (typeof value !== "number") return null;
+  const text = value > 0 && value < 0.1 ? "<0.1" : formatNum(value);
+  return statsPart(`${label} ${text}/s`, value > 0);
+}
+
+function gaugePart(label, value, emphasizeAboveZero) {
+  if (value === null) return statsPart(`${label} …`, false);
+  if (typeof value !== "number") return null;
+  return statsPart(`${label} ${formatNum(value)}`, emphasizeAboveZero && value > 0);
+}
+
+function statsReason(title, fail) {
+  const code = fail && fail.error;
+  let why = STATS_REASONS[code] || "it could not be read.";
+  if (code === "http_status" && fail.detail) why = `${fail.detail}. ${why}`;
+  return `${title} unavailable: ${why}`;
+}
+
+function forwardingPart(host, node) {
+  if (typeof host.ip_forwarding !== "boolean") return null;
+  const primary = Boolean(node && Array.isArray(node.primary_routes) && node.primary_routes.length > 0);
+  const off = host.ip_forwarding === false;
+  return statsPart(off ? "IP forwarding off" : "IP forwarding on", off && primary);
+}
+
+function hostParts(host, node) {
+  return [
+    presentPart(host, "cpu_percent", (value) => percentPart("CPU", value)),
+    presentPart(host, "mem_percent", (value) => percentPart("memory", value)),
+    presentPart(host, "disk_percent", (value) => percentPart("disk", value)),
+    presentPart(host, "uptime_secs", (value) => (
+      value === null ? statsPart("uptime …", false) : typeof value === "number" ? statsPart(`uptime ${formatUptime(value)}`, false) : null
+    )),
+    presentPart(host, "net_in_bps", (value) => bitsPart("net in", value)),
+    presentPart(host, "net_out_bps", (value) => bitsPart("net out", value)),
+    forwardingPart(host, node),
+    presentPart(host, "conntrack_percent", (value) => percentPart("conntrack", value)),
+  ].filter(Boolean);
+}
+
+function pathPart(value) {
+  if (value === null) return statsPart("path …", false);
+  if (!value || typeof value !== "object") return null;
+  const labels = [["direct", "direct"], ["derp", "derp"], ["peer_relay", "peer relay"]];
+  const bits = [];
+  for (const [key, label] of labels) {
+    if (typeof value[key] !== "number") continue;
+    bits.push(`${label} ${formatNum(value[key])}%`);
+  }
+  if (bits.length === 0) return null;
+  return statsPart(`path ${bits.join(" · ")}`, false);
+}
+
+function routeParts(ts) {
+  const advertised = ts.advertised_routes;
+  const approved = ts.approved_routes;
+  const haveAdvertised = typeof advertised === "number";
+  const haveApproved = typeof approved === "number";
+  if (haveAdvertised && haveApproved) {
+    const unapproved = advertised > approved;
+    const text = unapproved
+      ? `unapproved routes: ${formatNum(advertised)} advertised, ${formatNum(approved)} approved`
+      : `routes ${formatNum(advertised)} advertised, ${formatNum(approved)} approved`;
+    return [statsPart(text, unapproved)];
+  }
+  if (haveAdvertised) return [statsPart(`advertised ${formatNum(advertised)}`, false)];
+  if (haveApproved) return [statsPart(`approved ${formatNum(approved)}`, false)];
+  return [];
+}
+
+function tailscaleParts(ts) {
+  return [
+    presentPart(ts, "in_bps", (value) => bitsPart("in", value)),
+    presentPart(ts, "out_bps", (value) => bitsPart("out", value)),
+    presentPart(ts, "path_percent", pathPart),
+    presentPart(ts, "acl_drops_per_sec", (value) => countPart("ACL drops", value)),
+    presentPart(ts, "send_errors_per_sec", (value) => countPart("send errors", value)),
+    ...routeParts(ts),
+    presentPart(ts, "health_warnings", (value) => gaugePart("health warnings", value, true)),
+  ].filter(Boolean);
+}
+
+function keyPart(iso, now) {
+  const when = Date.parse(iso);
+  if (Number.isNaN(when)) return null;
+  const date = String(iso).slice(0, 10);
+  const expired = when <= now;
+  return statsPart(expired ? `key expired ${date}` : `key expires ${date}`, when - now <= STATS_KEY_WINDOW_MS);
+}
+
+function nodeParts(node, now) {
+  const parts = [];
+  if (node.os) parts.push(statsPart(`OS ${node.os}`, false));
+  if (node.path) parts.push(statsPart(`path ${node.path}`, false));
+  if (node.key_expiry) {
+    const key = keyPart(node.key_expiry, now);
+    if (key) parts.push(key);
+  }
+  if (Array.isArray(node.primary_routes) && node.primary_routes.length > 0) {
+    parts.push(statsPart(`primary ${node.primary_routes.join(", ")}`, false));
+  }
+  return parts;
+}
+
+function sourceLine(title, value, partsFor, node) {
+  if (!value || typeof value !== "object") return null;
+  if (typeof value.error === "string" && value.error !== "") {
+    return { title, parts: [statsPart(statsReason(title, value), true)] };
+  }
+  return { title, parts: partsFor(value, node) };
+}
+
+// statsView describes one target's open row. waiting is the state before any
+// reading. A rate that is present but null renders as an ellipsis. Missing
+// figures are left out. now is a Date or epoch milliseconds.
+function statsView(reading, now) {
+  const at = statsNow(now);
+  if (!reading || (!reading.node && !reading.host && !reading.tailscale)) {
+    return { waiting: true, lines: [] };
+  }
+  const lines = [
+    reading.node ? { title: "Node", parts: nodeParts(reading.node, at) } : null,
+    sourceLine("Host", reading.host, hostParts, reading.node),
+    sourceLine("Tailscale", reading.tailscale, tailscaleParts, reading.node),
+  ].filter((line) => line && line.parts.length > 0);
+  return { waiting: false, lines };
+}
+// --- end stats ---
 
 function failureLines(res, fallback) {
   const denied = denialMessage(res.status, res.data);
@@ -134,6 +348,7 @@ async function refresh() {
     if (!app.lastOk) showBanner("");
     app.lastOk = true;
     render();
+    await refreshStats();
   } catch {
     app.lastOk = false;
     showBanner("Lost contact with the collector. Retrying every few seconds.", "error");
@@ -143,9 +358,13 @@ async function refresh() {
 function render() {
   const signature = JSON.stringify([app.monitors, app.routes]);
   if (signature === app.signature) return;
+  const open = openStatsNames();
+  const focused = focusedStatsName();
   app.signature = signature;
   const rows = $("#rows");
-  rows.replaceChildren(...app.monitors.map(rowFor));
+  rows.replaceChildren(...app.monitors.flatMap((m) => nodesFor(m, open)));
+  paintAllStats();
+  restoreStatsFocus(focused);
   $("#empty").hidden = app.monitors.length > 0;
   $(".table-wrap").hidden = app.monitors.length === 0;
 }
@@ -193,6 +412,7 @@ function rowFor(m) {
     text: m.source === "config" ? "Config file" : "UI",
   });
   const actions = el("td", { class: "row-actions" });
+  if (hasStats(m)) actions.append(statsButton(m));
   if (canWrite(app.me)) {
     if (m.silence) {
       const end = el("button", { type: "button", text: "End silence", "aria-label": `End silence ${m.name}` });
@@ -213,7 +433,7 @@ function rowFor(m) {
   }
   return el(
     "tr",
-    { "data-name": m.name },
+    { class: "monitor-row", "data-name": m.name },
     cell("State", badge(m.state)),
     cell("Monitor", name),
     cell("Address", el("span", { class: "mono", text: m.addr })),
@@ -223,6 +443,109 @@ function rowFor(m) {
     cell("Source", source),
     actions,
   );
+}
+
+function statsDomId(name) {
+  return `stats-${encodeURIComponent(name)}`;
+}
+
+function statsButton(m) {
+  return el("button", {
+    type: "button",
+    class: "stats-toggle",
+    text: "Stats",
+    "data-name": m.name,
+    "aria-expanded": "false",
+    "aria-controls": statsDomId(m.name),
+    "aria-label": `Stats for ${m.name}`,
+  });
+}
+
+function statsRow(name) {
+  const row = el("tr", { class: "stats-row", "data-name": name, id: statsDomId(name) });
+  row.hidden = true;
+  return row;
+}
+
+function nodesFor(m, open) {
+  const monitor = rowFor(m);
+  if (!hasStats(m)) return [monitor];
+  const button = $(".stats-toggle", monitor);
+  const row = statsRow(m.name);
+  button.addEventListener("click", () => {
+    const expanded = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", expanded ? "true" : "false");
+    row.hidden = !expanded;
+  });
+  if (open.has(m.name)) {
+    button.setAttribute("aria-expanded", "true");
+    row.hidden = false;
+  }
+  return [monitor, row];
+}
+
+function openStatsNames() {
+  return new Set(
+    $$("#rows tr.stats-row").filter((row) => !row.hidden).map((row) => row.getAttribute("data-name")),
+  );
+}
+
+function focusedStatsName() {
+  const active = document.activeElement;
+  if (!active || !active.classList || !active.classList.contains("stats-toggle")) return "";
+  return active.getAttribute("data-name") || "";
+}
+
+function restoreStatsFocus(name) {
+  if (!name || !window.CSS || !CSS.escape) return;
+  const button = $(`#rows button.stats-toggle[data-name="${CSS.escape(name)}"]`);
+  if (button) button.focus();
+}
+
+function paintStats(row, view) {
+  const cell = el("td", { class: "stats-cell", colspan: "8" });
+  if (view.failed) {
+    cell.append(el("p", { class: "stats-wait", text: "Current figures are unavailable. Retrying every few seconds." }));
+  } else if (view.waiting) {
+    cell.append(el("p", { class: "stats-wait", text: "Waiting for the first reading." }));
+  } else {
+    for (const line of view.lines) {
+      const item = el("div", { class: "stats-line" });
+      item.append(el("span", { class: "stats-title", text: line.title }));
+      const figs = el("span", { class: "stats-figs" });
+      for (const piece of line.parts) {
+        const props = { class: piece.emphasis ? "stats-fig stats-emph" : "stats-fig", text: piece.text };
+        const node = el("span", props);
+        if (typeof piece.meter === "number") {
+          node.classList.add("stats-meter");
+          if (piece.tone) node.classList.add(`stats-meter-${piece.tone}`);
+          const width = Math.max(0, Math.min(100, piece.meter));
+          node.style.setProperty("--meter", `${width}%`);
+        }
+        figs.append(node);
+      }
+      item.append(figs);
+      cell.append(item);
+    }
+  }
+  row.replaceChildren(cell);
+}
+
+function paintAllStats() {
+  const now = new Date();
+  for (const row of $$("#rows tr.stats-row")) {
+    const name = row.getAttribute("data-name");
+    const reading = app.stats && name ? app.stats[name] : null;
+    paintStats(row, app.statsFailed ? { failed: true } : statsView(reading, now));
+  }
+}
+
+async function refreshStats() {
+  if (!app.monitors.some(hasStats)) return;
+  const res = await api("GET", "/api/v1/stats").catch(() => null);
+  app.statsFailed = !res || !res.ok || !res.data || typeof res.data !== "object";
+  if (!app.statsFailed) app.stats = res.data;
+  paintAllStats();
 }
 
 function fieldBox(name, root = document) {

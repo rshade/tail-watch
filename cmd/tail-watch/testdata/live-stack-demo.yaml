@@ -20,6 +20,7 @@ targets:
     addr: "@LAN_IP@"
     site: nyc
     checks: [tsping]
+    stats: [node_exporter, tailscale]
 
   - name: nyc-router-key
     addr: "@LAN_IP@"
@@ -32,6 +33,7 @@ targets:
     site: nyc
     parent: nyc-router
     checks: [icmp]
+    stats: [node_exporter]
 
   - name: nyc-dns
     addr: 10.10.53.1

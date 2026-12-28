@@ -121,6 +121,9 @@ type Target struct {
 	FlapWindow       time.Duration
 	Network          Network
 	Checks           []check
+	// Stats lists exporter readings shown in the monitor UI. It does not
+	// affect checks or alerts. A nil slice means the target lists none.
+	Stats []statsSource //exhaustruct:optional
 	// Implicit is set for a reachability target created by dependency learning.
 	Implicit bool
 	// Dynamic is set for a monitor created through the monitor API.
@@ -239,6 +242,7 @@ type rawTarget struct {
 	Network          string       `yaml:"network"`
 	Checks           []string     `yaml:"checks"`
 	Degrade          *rawDegrade  `yaml:"degrade"`
+	Stats            []string     `yaml:"stats"` //exhaustruct:optional
 
 	HTTPHeaders map[string]string `yaml:"http_headers"`
 }
@@ -547,6 +551,7 @@ func resolveTarget(
 		Network:          NetworkTailnet,
 
 		Checks:   nil,
+		Stats:    nil,
 		Implicit: false,
 		Dynamic:  false,
 		StableID: "",
@@ -578,6 +583,7 @@ func resolveTarget(
 	}
 	applyRoute(errs, loc, rt, routes, &t)
 	resolveNetwork(errs, loc, rt.Network, rules.localOnly, &t)
+	resolveStats(errs, loc, rt.Stats, &t, rules.localOnly)
 
 	applyDur(errs, loc+".interval", rt.Interval, &t.Interval)
 	applyDur(errs, loc+".timeout", rt.Timeout, &t.Timeout)

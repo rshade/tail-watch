@@ -20,8 +20,9 @@
   `presence.go`, `classify.go`, `learn.go`, `alert.go` (plus `alert_emit.go`,
   `alert_flap.go`, `alert_graph.go`, `alert_target.go`, `alert_log.go`),
   `recheck.go`, `authz.go` (roles, `WhoIs` caller resolution and the role
-  decision), and `setec.go` (the in-memory setec store and `collector.setec`
-  validation).
+  decision), `setec.go` (the in-memory setec store and `collector.setec`
+  validation), `stats.go` (optional per-target `stats` sources and the reader)
+  and `stats_figures.go` (host, Tailscale and node figures).
   Tests sit next to that code.
   The binary is `tail-watch`. Prometheus series use the `tailwatch_` prefix
   because metric names cannot contain a hyphen.
@@ -58,7 +59,7 @@
   gates Save on it with a confirm dialog. `guard` takes the audit `op` and always
   requires `editor`; an empty op is unaudited but still authorized
   (validate and `POST /route-preview` need `editor`). `guardRead` wraps `GET`
-  targets, peers, routes and sinks with `viewer`. `GET /api/v1/me` is not
+  targets, peers, routes, sinks, silences and stats with `viewer`. `GET /api/v1/me` is not
   wrapped. With `collector.authorization` unset, `authorize` permits every
   request. `callerAttrs` takes `user`, `node` and `tags` from the resolver
   (`WhoIs` on `X-Forwarded-For`, loopback only), not from request headers, and
@@ -72,6 +73,18 @@
   the next down sees a route write. A route edit does not re-register monitors
   or close incidents. The field is not named `routes`: that is the method that
   registers the HTTP handlers.
+- `stats` (`node_exporter`, `node_exporter:<port>`, `tailscale` on 5252) is read
+  only while the UI is on and a target lists it. `startStats` runs after
+  `a.schedule`. Otherwise one warning, `stats are configured but the UI is off;
+  not reading them`, and no reads. `--once` and `check-config` do not read.
+  `local_only` rejects every entry. `tailscale` is rejected on `network: local`
+  and on a literal non-Tailscale IP. Readings stay in memory, never affect
+  alerting, and are served at `GET /api/v1/stats` (`guardRead`, viewer). The
+  Stats button is not gated on `canWrite`. `dynamicTarget` has no `stats`
+  field, so a UI create or replace that sends one is an unknown-field 400.
+  The pure block in `ui/app.js` is between `// --- stats:` and
+  `// --- end stats ---`; `ui_stats_test.go` evals it, so keep it free of DOM
+  access. `app.js` is a module: do not call `refresh` from Playwright.
 - `presence.go` is the IPN bus view. `tsping` name resolution uses it and
   falls back to the 30s `Status()` cache only while that view is unseeded.
   A `tls:` check dials through `netEnv`, takes the verified name from the
@@ -128,8 +141,8 @@
   `UpdateParents`). An escalation keeps `downSince` as the trip's `Since`.
 - `collector.local_only` runs the collector with no tailscaled (the ProxyGroup
   sidecar placement): `config.go` defaults a network-less target to `local`
-  and rejects `network: tailnet`, `tsping`, the UI, `collector.setec`, and
-  every `*_setec` key; `main.go` then skips
+  and rejects `network: tailnet`, `tsping`, the UI, any `stats` entry,
+  `collector.setec`, and every `*_setec` key; `main.go` then skips
   the LocalAPI preflight, presence view, resolver binding and dependency
   learner, and takes the identity from `os.Hostname()`, so payloads carry
   `collector.name` and omit `collector.tailscale_ip`. The classifier already
@@ -182,7 +195,7 @@
 - Startup order matters: `newNotifier` (corrupt state or unset secrets stop startup) runs
   in `run()` before the prober; `restoreOpen` runs in `startCollectors` after the alerter
   and classifier exist and before any target is scheduled. `--once` never builds a notifier,
-  resolves secrets, builds a setec store, or sends a heartbeat.
+  resolves secrets, builds a setec store, sends a heartbeat, or reads stats.
 - `alerter.RemoveTarget` refuses a configured target with an open incident but allows a
   DOWN implicit one. The learner removes a restored learned router only after an
   authoritative reconciliation, and the removed dirty snapshot makes the notifier close
@@ -343,8 +356,9 @@
   host always comes from Address.
 - To look at the UI against real nodes, use `scripts/live-stack.sh up` (not a host
   tailnet), then `scripts/live-stack.sh collector`: `up` fills in
-  `testdata/live-stack-demo.yaml` (every check kind, a route, `ui: true` on `0.0.0.0:9109`;
-  a new check kind must be added there or `TestLiveStackDemoConfig` fails) and `collector`
+  `testdata/live-stack-demo.yaml` (every check kind, both stats sources, a route,
+  `ui: true` on `0.0.0.0:9109`; a new check kind or a missing stats source fails
+  `TestLiveStackDemoConfig`) and `collector`
   rebuilds and starts tail-watch
   on it and prints the bridge-IP UI address, which opens from WSL. Run `down` afterwards to
   delete the devices. Every image in `docs/images/` is taken from this stack with the
@@ -373,8 +387,14 @@
   tailscale node needs `TS_ACCEPT_DNS` on (`TS_LIVE_ACCEPT_DNS`) to resolve its name.
 - `live-stack.sh` also starts `fx-tls` (nginx on 8443 in `fx-http`'s namespace, self-signed
   certificate valid `TS_FX_TLS_DAYS` days, default 10), `fx-dns` (UDP DNS on port 53 in
-  `lan-router`'s namespace; the zone file is re-read on each query) and `receiver` (a webhook
-  and heartbeat sink on `127.0.0.1:9200` beside the collector, logging to `/tmp/events.log`).
+  `lan-router`'s namespace; the zone file is re-read on each query), `fx-node`
+  (`prom/node-exporter` on :9100 in `lan-router`'s namespace; `up` also runs
+  `tailscale set --webclient` there for :5252). An untagged collector, the
+  default `up`, reads both sources on the router's Tailscale address.
+  `10.10.53.1:9100` times out until the policy grants that port to the subnet;
+  the monitor stays up and the log is one `stats source unavailable` with
+  `reason` `timeout` (seen on 2026-12-22). `receiver` is a webhook
+  and heartbeat sink on `127.0.0.1:9200` beside the collector, logging to `/tmp/events.log`.
   nginx answers `/admin` with 302, `/private` with 401, and `/needs-header` with 200
   only when `X-Tail-Watch-Probe` is `demo`. The demo target `web-admin` checks those.
   The live tests start none of these. Run compose against the stack with

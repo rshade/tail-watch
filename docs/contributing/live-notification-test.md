@@ -131,15 +131,21 @@ address. It also starts helpers that the test itself does not use:
   `$TAIL_WATCH_LIVE_DIR/dns/zone.txt` (under `$TMPDIR` when that variable is
   unset). The responder reads the file again on each query: change `10.10.53.20`,
   or delete the `A` line, and the next lookup follows.
+- `fx-node`: `node_exporter` on port 9100 in `lan-router`'s namespace, so that
+  node's Tailscale address and `10.10.53.1` both answer. `up` also runs
+  `tailscale set --webclient` on `lan-router`, which serves client metrics on
+  port 5252.
 - `receiver`: a webhook and heartbeat receiver on `127.0.0.1:9200` in the collector's
   namespace. It appends every request to `/tmp/events.log`.
 
 `up` then writes a demo config to `$TMPDIR/tail-watch-live-stack/tail-watch.yaml` (or
-`TAIL_WATCH_LIVE_DIR`) that uses every check kind, a parent, a route, a warn-severity
-target, the UI on `0.0.0.0:9109`, a disk-queued webhook sink to the receiver and a
-heartbeat. Every target starts `UP`. The config is
-`cmd/tail-watch/testdata/live-stack-demo.yaml` with the fixtures' addresses filled in, and
-`TestLiveStackDemoConfig` fails when it stops using a check kind, so add each new kind there.
+`TAIL_WATCH_LIVE_DIR`) that uses every check kind, both stats sources
+(`node_exporter` and `tailscale` on `nyc-router`, `node_exporter` on `nyc-nas`),
+a parent, a route, a warn-severity target, the UI on `0.0.0.0:9109`, a
+disk-queued webhook sink to the receiver and a heartbeat. Every target starts
+`UP`. The config is `cmd/tail-watch/testdata/live-stack-demo.yaml` with the
+fixtures' addresses filled in. `TestLiveStackDemoConfig` fails when it stops
+using a check kind or either stats source, so add each new kind there.
 
 ```bash
 scripts/live-stack.sh up

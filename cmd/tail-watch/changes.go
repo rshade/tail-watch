@@ -69,7 +69,7 @@ func newChange(kind string, at time.Time, node string) changeEntry {
 		node = strings.ToValidUTF8(node[:changesNameMax], "")
 	}
 	return changeEntry{
-		At: at.UTC().Truncate(time.Millisecond), Node: node, Kind: kind,
+		At: at.UTC(), Node: node, Kind: kind,
 		Added: nil, Removed: nil, Expires: "", Expired: false, From: "", To: "", Gap: false,
 	}
 }

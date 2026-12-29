@@ -157,6 +157,12 @@ stored with an empty one. The fifth, that an alert reads the files under the not
 lock, is D6: that lock already covers the write of `notification-state.json` to the same
 disk.
 
+A second pass over the fixed branch found one more, now fixed: two changes to a node within
+a millisecond were listed as one, because times were cut to the millisecond. It also noted
+that a write still queued when a monitor is deleted can reach a new monitor of the same
+name. That needs both requests within the milliseconds a write takes, so it is accepted.
+A router move during a disconnect is under Risks.
+
 ### Live run (2026-12-29)
 
 On the lab tailnet with `scripts/live-stack.sh`:

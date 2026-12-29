@@ -548,3 +548,20 @@ func BenchmarkDiffManyRoutes(b *testing.B) {
 		diffPeer(p, p, time.Time{})
 	}
 }
+
+// TestTwoChangesInOneMillisecond keeps both, and still lists a change once when
+// two monitors on one node hold it.
+func TestTwoChangesInOneMillisecond(t *testing.T) {
+	t.Parallel()
+	c, clock, _ := changeFixture(t)
+	first := newChange(changeRoutes, clock.Now(), "nyc-router")
+	first.Removed = []string{"10.1.0.0/16"}
+	second := newChange(changeRoutes, clock.Now().Add(time.Microsecond), "nyc-router")
+	second.Removed = []string{"10.2.0.0/16"}
+	c.write("nas", first, second)
+	c.write("nyc-router", first, second)
+	got := c.around("nas", "nyc-router", clock.Now().Add(-time.Hour))
+	if len(got) != 2 || got[0].Removed[0] != "10.2.0.0/16" || got[1].Removed[0] != "10.1.0.0/16" {
+		t.Errorf("got %v", got)
+	}
+}

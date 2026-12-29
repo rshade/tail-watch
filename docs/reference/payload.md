@@ -105,7 +105,7 @@ Tailscale reports after the alert is only on the
 | Field | Type | Present on | Meaning |
 | --- | --- | --- | --- |
 | `monitor` | string | all | The monitor the change was recorded for. |
-| `at` | string | all | When tail-watch saw it, RFC 3339 UTC, to the millisecond. |
+| `at` | string | all | When tail-watch saw it, RFC 3339 UTC, with up to nine decimals. |
 | `node` | string | all | The node's name on the tailnet. For `router`, the monitor's name. |
 | `kind` | string | all | `joined`, `left`, `online`, `offline`, `routes`, `tags`, `key` or `router`. |
 | `added`, `removed` | arrays of strings | `routes`, `tags` | The subnet routes or tags. An empty one is omitted. |

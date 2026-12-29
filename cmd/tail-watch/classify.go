@@ -227,6 +227,9 @@ type classifier struct {
 	grants         map[string]grantState
 	consumers      []classifiedConsumer
 	lastReconcile  reconcileResult
+
+	// onRouter hears that a target is behind another router. It must not block.
+	onRouter func(name, from, to string) //exhaustruct:optional
 }
 
 func newClassifier(

@@ -150,9 +150,34 @@ heartbeat:
   is on.
 - `silences.json`: maintenance silences. Mode `0600`. Read only when the UI is
   on. See [Silence a monitor](../how-to/silence-a-monitor.md).
+- `monitors/<monitor>/changes.jsonl`: what changed on the tailnet around that
+  monitor. See below.
 
 `state_dir` is required when `ui` is on (startup exits with an error otherwise)
 and when any sink sets `queue: disk`. `--once` ignores `ui`.
+
+### Recorded changes
+
+With `state_dir` set, tail-watch records changes to the nodes that monitors
+point at, with the UI on or off: the node joined, left, came online or went
+offline, or its routes, tags or key expiry changed. It also records when a
+monitor moves to another subnet router. The
+[monitor page](../how-to/monitor-ui.md#look-at-one-monitor) and
+[down alerts](payload.md#nearby_change) use them.
+
+- A monitor points at a node when its `addr` is the node's Tailscale IP or DNS
+  name. A short name matches only a node in the collector's own tailnet. A node
+  with no monitor is never recorded.
+- Each line is one JSON object holding only the time, the node's name, the kind
+  of change and its new and old values. Node keys, node IP addresses, users,
+  versions, check errors and response bodies are never written.
+- At 256 KiB, `changes.jsonl` is renamed to `changes.jsonl.1`, replacing the
+  previous one, so a monitor uses about 512 KiB at most. Changes older than 30
+  days are dropped at startup and once a day.
+- Folders have mode `0700` and files `0600`. Deleting a monitor in the UI
+  deletes its folder. Editing it does not.
+- There is no setting for it. Nothing is recorded without `state_dir`, with
+  `local_only`, or with `--once`.
 
 ### `authorization`
 

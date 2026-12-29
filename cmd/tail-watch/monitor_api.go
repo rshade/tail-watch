@@ -76,6 +76,10 @@ type monitorManager struct {
 	stats *statsReader //exhaustruct:optional
 	// history answers the summary and history endpoints. Nil keeps none.
 	history *historyStore //exhaustruct:optional
+	// changes answers the changes endpoint. Nil answers an empty list.
+	changes *changeLog //exhaustruct:optional
+	// routerOf names the router a monitor is behind, configured or learned.
+	routerOf func(string) string //exhaustruct:optional
 
 	mu           sync.Mutex
 	yaml         []Target
@@ -635,6 +639,38 @@ func (m *monitorManager) handleHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
+// changesView is the body of GET /api/v1/targets/{name}/changes, newest first.
+// DownSince is set while the monitor is down.
+type changesView struct {
+	Now       time.Time    `json:"now"`
+	DownSince *time.Time   `json:"down_since,omitempty"`
+	Changes   []changeView `json:"changes"`
+}
+
+// handleChanges returns what recently changed on the tailnet around a monitor.
+func (m *monitorManager) handleChanges(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !m.history.has(name) {
+		writeAPIError(w, fail(http.StatusNotFound, fmt.Sprintf("no monitor named %q", name)))
+		return
+	}
+	router := ""
+	if m.routerOf != nil {
+		router = m.routerOf(name)
+	}
+	var down time.Time
+	view := changesView{Now: m.clock.Now(), DownSince: nil, Changes: nil}
+	if m.alerts != nil {
+		for _, s := range m.alerts.Snapshots() {
+			if s.Name == name && !s.Removed && s.State == StateDown && !s.DownSince.IsZero() {
+				down, view.DownSince = s.DownSince, &s.DownSince
+			}
+		}
+	}
+	view.Changes = m.changes.recent(name, router, down)
+	writeJSON(w, http.StatusOK, view)
+}
+
 func (m *monitorManager) handleList(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	views := m.list()
@@ -708,6 +744,8 @@ func (m *monitorManager) handleDelete(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, aerr)
 		return
 	}
+	// An edit removes and re-adds the target, so only a delete forgets.
+	m.changes.forget(name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

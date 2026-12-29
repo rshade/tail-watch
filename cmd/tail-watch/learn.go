@@ -290,7 +290,13 @@ func (c *classifier) finishRound(ctx context.Context, targets []*Target, complet
 		c.setReconcile(complete, nil)
 		return
 	}
+	c.mu.Lock()
+	prev := maps.Clone(c.parentOf)
+	c.mu.Unlock()
 	err := c.publishParents(ctx, next)
+	if err == nil {
+		c.reportMoves(prev, next)
+	}
 	c.publishMu.Unlock()
 	if err != nil {
 		if c.log != nil {
@@ -301,6 +307,19 @@ func (c *classifier) finishRound(ctx context.Context, targets []*Target, complet
 	}
 	removed := c.sweep(ctx, next, complete)
 	c.setReconcile(complete, removed)
+}
+
+// reportMoves passes on what a learning round found. Adding, editing or deleting
+// a monitor also republishes the parents, but that is not a tailnet change.
+func (c *classifier) reportMoves(prev, next map[string]string) {
+	if c.onRouter == nil {
+		return
+	}
+	for name, from := range prev {
+		if to := next[name]; to != from && c.target(name) != nil {
+			c.onRouter(name, from, to)
+		}
+	}
 }
 
 func (c *classifier) setReconcile(complete bool, removed []string) {
@@ -674,6 +693,11 @@ func (c *classifier) RestoreImplicit(t *Target) {
 }
 
 func allocImplicitName(base, stable string, taken map[string]bool) string {
+	// A node that control names after its key gets no name from it: the name ends
+	// up in files, alerts and metrics.
+	if strings.HasPrefix(base, "nodekey:") {
+		base = ""
+	}
 	base = sanitizeTargetName(base)
 	if base == "" {
 		base = "node"

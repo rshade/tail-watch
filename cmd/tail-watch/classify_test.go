@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2257,4 +2258,46 @@ func TestDNSClassification(t *testing.T) {
 			t.Fatalf("layer %q pings %d icmps %d", got.Layer, pings.Load(), icmps.Load())
 		}
 	})
+}
+
+// TestMonitorEditIsNotARouterChange covers the monitors behind a router whose
+// own monitor is edited or deleted: only a learning round may record a move.
+func TestMonitorEditIsNotARouterChange(t *testing.T) {
+	t.Parallel()
+	c, _ := newTestClassifier(t, new(fakeEnv), alertTarget("my-router", "icmp"), alertTarget("nas", "icmp"))
+	var moves []string
+	c.onRouter = func(name, from, to string) { moves = append(moves, name+":"+from+">"+to) }
+	c.parentOf = map[string]string{"nas": "my-router"}
+	c.RemoveConfigured(t.Context(), "my-router")
+	if len(moves) != 0 {
+		t.Errorf("deleting a router's monitor recorded %v", moves)
+	}
+	c.parentOf = map[string]string{"nas": "my-router"}
+	c.finishRound(t.Context(), nil, true)
+	if want := []string{"nas:my-router>"}; !slices.Equal(moves, want) {
+		t.Errorf("a learning round recorded %v, want %v", moves, want)
+	}
+}
+
+func TestRouterMoves(t *testing.T) {
+	t.Parallel()
+	c, _ := newTestClassifier(t, new(fakeEnv), alertTarget("nas", "icmp"))
+	var moves []string
+	c.onRouter = func(name, from, to string) { moves = append(moves, name+":"+from+">"+to) }
+	c.reportMoves(map[string]string{}, map[string]string{"nas": "a"})
+	c.reportMoves(map[string]string{"nas": "a"}, map[string]string{"nas": "a"})
+	if len(moves) != 0 {
+		t.Errorf("a first or unchanged router recorded %v", moves)
+	}
+	c.reportMoves(map[string]string{"nas": "a", "deleted": "a"}, map[string]string{"nas": "b"})
+	if want := []string{"nas:a>b"}; !slices.Equal(moves, want) {
+		t.Errorf("a move recorded %v, want %v", moves, want)
+	}
+}
+
+func TestLearnedRouterNameHasNoNodeKey(t *testing.T) {
+	t.Parallel()
+	if got := allocImplicitName("nodekey:0123456789abcdef", "nStable1", nil); got != "node" {
+		t.Errorf("a router without a name is called %q", got)
+	}
 }

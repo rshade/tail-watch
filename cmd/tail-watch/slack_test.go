@@ -107,6 +107,7 @@ func TestSlackGolden(t *testing.T) {
 	cases := map[string][]byte{
 		"recovered-escalated": renderJSON(t, []Event{escalated}, slackSinkCfg(nil)),
 		"down":                renderJSON(t, []Event{down}, slackSinkCfg(nil)),
+		"down-nearby":         renderJSON(t, []Event{nearbyDown(nil)}, slackSinkCfg(nil)),
 		"down-mention":        renderJSON(t, []Event{down}, mention),
 		"recovered":           renderJSON(t, []Event{rec}, mention),
 		"router-14-deps":      renderJSON(t, []Event{routerDown}, slackSinkCfg(nil)),
@@ -597,5 +598,14 @@ func TestSlackDegradedFormatting(t *testing.T) {
 	rich, _ = slackLine(spike, "")
 	if !strings.Contains(rich, "DEGRADED") || !strings.Contains(rich, "latency 90 ms (baseline 20 ms)") {
 		t.Fatalf("unexpected slack spike line: %q", rich)
+	}
+}
+
+func TestSlackNearbyChangeIsEscaped(t *testing.T) {
+	t.Parallel()
+	hostile := nearbyDown(func(c *changeView) { c.Removed = []string{"<!channel>"} })
+	body := string(renderJSON(t, []Event{hostile}, slackSinkCfg(nil)))
+	if strings.Contains(body, "<!channel>") || !strings.Contains(body, "&lt;!channel&gt;") {
+		t.Fatalf("not escaped: %s", body)
 	}
 }

@@ -65,6 +65,9 @@ Phase 2 of the original design, ordered by value to an operator who already runs
 - [x] Monitor page: one page per monitor with its checks, its figures and 30 minutes of
   in-memory history, opened by alert links. OpenSpec change
   `add-monitor-detail-page` [M]
+- [x] What changed: recent changes to a monitor's node and its subnet router, on the
+  monitor page and in the down alert, kept in one append-only file per monitor. OpenSpec
+  change `add-recent-changes` [M]
 - [ ] Configurable history window, kept across a restart in a small, fast, lightweight
   storage engine. The window stays short and about one monitor. The design must
   justify the engine under the dependency rule [M]

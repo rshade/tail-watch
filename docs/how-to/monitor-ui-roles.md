@@ -16,7 +16,9 @@ Pick a name in a domain you control, with a `/cap/` segment, for example
 `tailscale.com` domain, and `tail-watch check-config` rejects it too.
 
 Each grant's value is a JSON object with `role` set to `viewer` or `editor`.
-`viewer` can list monitors, routes, sinks and silences. A viewer sees
+`viewer` can list monitors, routes, sinks and silences, and read what changed
+in the last 24 hours on monitored nodes and their subnet routers, including
+routes and tags. A viewer sees
 `http_headers` names with the value `[redacted]`. `editor` can also create,
 change and delete monitors and routes, silence and end a silence, and
 validate, preview and probe. See [Silence a monitor](silence-a-monitor.md).

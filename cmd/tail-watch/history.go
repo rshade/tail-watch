@@ -118,6 +118,15 @@ func (h *historyStore) register(t *Target) {
 	h.monitors[t.Name] = &monitorHistory{target: t, checks: map[string]*checkHistory{}, readings: nil}
 }
 
+func (h *historyStore) has(name string) bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.monitors[name] != nil
+}
+
 func (h *historyStore) forget(name string) {
 	if h == nil {
 		return

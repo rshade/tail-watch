@@ -6,7 +6,8 @@ import {
 
 const SVG = "http://www.w3.org/2000/svg";
 const RUN_SLOTS = 30;
-const page = { name: "", history: null, failed: false, pending: false, asked: 0, answered: 0, actions: {} };
+const CHANGE_ROWS = 10;
+const page = { name: "", history: null, changes: null, older: false, failed: false, pending: false, asked: 0, answered: 0, actions: {} };
 
 // --- detail: pure, no DOM; ui_detail_test.go runs this block ---
 const MONITOR_PREFIX = "#monitor/";
@@ -234,6 +235,52 @@ function summaryOf(runs, reading) {
     },
   };
 }
+
+const CHANGE_WORDS = {
+  joined: "joined the tailnet", left: "left the tailnet", online: "came online", offline: "went offline",
+};
+
+function changeText(change) {
+  const { kind, added = [], removed = [] } = change;
+  const both = (gain, lose) => [
+    added.length ? `${gain} ${added.join(", ")}` : "", removed.length ? `${lose} ${removed.join(", ")}` : "",
+  ].filter(Boolean).join(" and ");
+  if (kind === "routes") return both("started serving", "stopped serving");
+  if (kind === "tags") return both("gained", "lost");
+  if (kind === "router") return change.to ? `moved from router ${change.from} to ${change.to}` : `is no longer behind ${change.from}`;
+  if (kind === "key") {
+    if (!change.expires) return "turned node key expiry off";
+    return change.expires <= change.at.slice(0, 10) ? `node key expired on ${change.expires}` : `node key now expires ${change.expires}`;
+  }
+  return CHANGE_WORDS[kind] ?? kind;
+}
+
+// A change counts as near a failure from 15 minutes before it to 2 minutes
+// after: Tailscale can report a node offline later than a check notices.
+const NEAR_BEFORE_MS = 15 * 60000;
+const NEAR_AFTER_MS = 2 * 60000;
+
+// leadMs is how long before the failure a change came, negative when it came
+// after, or null when it is not near one.
+function leadMs(change, downSince) {
+  const lead = Date.parse(downSince) - Date.parse(change.at);
+  return lead >= -NEAR_AFTER_MS && lead <= NEAR_BEFORE_MS ? lead : null;
+}
+
+function changeWhen(change, now, downSince) {
+  const lead = leadMs(change, downSince);
+  const secs = Math.round(Math.abs(lead) / 1000);
+  const side = lead < 0 ? "after" : "before";
+  const when = lead === null ? ago(change.at, now) : `${secs < 2 ? "just" : formatUptime(secs)} ${side} it went down`;
+  return change.gap ? `${when}, or earlier` : when;
+}
+
+// closestChange is the one change nearest to a failure, which the page marks.
+function closestChange(changes, downSince) {
+  const distance = (change) => Math.abs(leadMs(change, downSince));
+  return changes.filter((change) => leadMs(change, downSince) !== null)
+    .reduce((best, change) => (best && distance(best) <= distance(change) ? best : change), null);
+}
 // --- end detail ---
 
 function toned(tone, base = "num") {
@@ -407,6 +454,38 @@ function checkSection() {
     failingFirst(page.history.checks).map((check) => checkRow(check, now)));
 }
 
+function changeName({ monitor, node }) {
+  const name = monitor === page.name ? el("strong", { text: monitor }) : el("a", { href: monitorHash(monitor), text: monitor });
+  return node === monitor ? [name] : [name, el("span", { class: "muted block", text: node })];
+}
+
+function olderButton(count) {
+  const button = el("button", { type: "button", text: `Show ${count} older` });
+  button.addEventListener("click", () => {
+    page.older = true;
+    paintDetail();
+  });
+  return button;
+}
+
+// changeSection is empty when nothing changed, so a quiet monitor has no extra
+// heading.
+function changeSection() {
+  const { changes = [], down_since: downSince, now } = page.changes ?? {};
+  if (changes.length === 0) return [];
+  const closest = closestChange(changes, downSince);
+  const shown = page.older ? changes : changes.slice(0, CHANGE_ROWS);
+  return [
+    el("h3", { text: "Recent changes" }),
+    el("p", { class: "hint", text: "What changed on the tailnet around this monitor in the last 24 hours. Not necessarily the reason for a failure." }),
+    table("detail-changes", ["When", "Monitor", "Change"], shown.map((change) => el("tr", {},
+      cell("When", el("span", { class: change === closest ? "tone-down" : "muted", text: changeWhen(change, Date.parse(now), downSince) })),
+      cell("Monitor", ...changeName(change)),
+      cell("Change", el("span", { text: changeText(change) }))))),
+    ...(shown.length < changes.length ? [olderButton(changes.length - shown.length)] : []),
+  ];
+}
+
 function figureRow(row, readings, now) {
   const value = el("div", { class: "figure" }, el("strong", { class: toned(row.tone), text: row.value }));
   if (row.meter !== null) value.append(meter(row.meter, row.tone));
@@ -480,6 +559,7 @@ function detailBody(name) {
       checkSection(),
       el("h3", { text: "Machine" }),
       figureSection(monitor),
+      ...changeSection(),
     ];
   }
   if (!app.signature) return [note("Loading…")];
@@ -497,7 +577,7 @@ function paintDetail() {
     return;
   }
   const root = $("#detail");
-  if (page.name !== name) Object.assign(page, { name, history: null, failed: false });
+  if (page.name !== name) Object.assign(page, { name, history: null, changes: null, older: false, failed: false });
   repaint(root, () => {
     root.replaceChildren(...detailBody(name));
     root.dataset.name = name;
@@ -511,11 +591,12 @@ async function refreshHistory() {
   if (!name) return;
   page.asked += 1;
   const { asked } = page;
-  const res = await api("GET", `/api/v1/targets/${encodeURIComponent(name)}/history`).catch(() => null);
+  const get = (part) => api("GET", `/api/v1/targets/${encodeURIComponent(name)}/${part}`).catch(() => null);
+  const [res, changes] = await Promise.all([get("history"), get("changes")]);
   if (monitorFromHash(location.hash) !== name || asked < page.answered) return;
   page.answered = asked;
   const ok = Boolean(res?.ok && res.data);
-  Object.assign(page, { name, failed: !ok, history: ok ? res.data : null });
+  Object.assign(page, { name, failed: !ok, history: ok ? res.data : null, changes: changes?.ok ? changes.data : page.changes });
 }
 
 function connectDetail(actions) {

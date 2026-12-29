@@ -78,6 +78,7 @@ drops to a lower severity before the target recovers.
 | `previous_path` | object | `target.degraded` (`path_relayed`), when known | The last `direct` path observed before falling back. |
 | `baseline_latency_ms` | integer | `target.degraded` (`latency_spike`) | EMA baseline latency in milliseconds before the spike. |
 | `dependents` | array of strings | down, recovered; collector impairment | Targets suppressed behind this one, or held while the collector is impaired. Empty array when none. |
+| `nearby_change` | object | down, when something changed shortly before | The last change on the tailnet around the target. See [`nearby_change`](#nearby_change). |
 | `duration_seconds` | integer | `target.recovered`; `collector.recovered` | Seconds from `since` to the recovery. |
 | `down_event_id` | string | recovered | The `id` of the `target.down` it resolves. |
 | `reason` | string | recovered, degraded, when set | `removed` when the target was deleted or edited while `DOWN`, rather than recovered. `escalated` when a higher-severity `target.down` replaced the incident. On `target.degraded`: `path_relayed` or `latency_spike`. |
@@ -94,6 +95,33 @@ events, `error` is `LocalAPI unreachable` when the bus is down, otherwise
 `health warning <code>` for each impairing warning sorted by code.
 `target.recovered` has no `layer`. `target.flapping` has no `dependents`.
 `target.degraded` has no `layer` and no `dependents`.
+
+### `nearby_change`
+
+The change closest to `since`, from up to 15 minutes before it, on the target's
+own node or the subnet router it is or was behind. It happened near the failure
+and is not necessarily its cause. An event never waits for one, so a change that
+Tailscale reports after the alert is only on the
+[monitor page](../how-to/monitor-ui.md#look-at-one-monitor). Needs
+[`state_dir`](config.md#recorded-changes).
+
+| Field | Type | Present on | Meaning |
+| --- | --- | --- | --- |
+| `monitor` | string | all | The monitor the change was recorded for. |
+| `at` | string | all | When tail-watch saw it, RFC 3339 UTC, to the millisecond. |
+| `node` | string | all | The node's name on the tailnet. For `router`, the monitor's name. |
+| `kind` | string | all | `joined`, `left`, `online`, `offline`, `routes`, `tags`, `key` or `router`. |
+| `added`, `removed` | arrays of strings | `routes`, `tags` | The subnet routes or tags. An empty one is omitted. |
+| `expires` | string | `key` | The date the node key expires. Omitted when key expiry was turned off. |
+| `from`, `to` | string | `router` | The routers. `to` is omitted when the target is no longer behind one. |
+| `gap` | boolean | when true | Noticed after the collector reconnected, so it happened at `at` or earlier. |
+
+Slack, Teams and PagerDuty show it as one line, naming at most three routes or
+tags in each direction:
+
+```text
+Changed nearby: nyc-router stopped serving 10.20.0.0/16, 7s before
+```
 
 ## Examples
 
@@ -133,7 +161,22 @@ repository.
 }
 ```
 
-A learned router adds `"implicit": true` inside `target`.
+A learned router adds `"implicit": true` inside `target`. When the router
+stopped serving a route 7 seconds before, the event also carries:
+
+```json
+{
+  "nearby_change": {
+    "at": "2026-04-02T14:00:34Z",
+    "node": "nyc-router",
+    "kind": "routes",
+    "removed": [
+      "10.20.0.0/16"
+    ],
+    "monitor": "nyc-router"
+  }
+}
+```
 
 ### `target.recovered`
 

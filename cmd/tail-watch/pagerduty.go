@@ -96,6 +96,8 @@ type pdDetails struct {
 	Collector  string        `json:"collector,omitempty"`
 	Implicit   bool          `json:"implicit,omitempty"`
 	Tailscaled *pdTailscaled `json:"tailscaled,omitempty"`
+	// NearbyChange is the line the chat sinks show.
+	NearbyChange string `json:"nearby_change,omitempty"`
 }
 
 type pdTailscaled struct {
@@ -245,7 +247,7 @@ func pagerDutyDetails(ev Event) pdDetails {
 	d := pdDetails{
 		Address: "", Site: "", Parent: "", Path: nil, Error: "", Since: "",
 		Failures: ev.Failures, Dependents: nil, EventID: ev.ID, Collector: ev.Collector.Name, Implicit: false,
-		Tailscaled: nil,
+		Tailscaled: nil, NearbyChange: nearbyText(ev),
 	}
 	if ev.Target != nil {
 		d.Address = ev.Target.Addr
@@ -272,6 +274,7 @@ func testDetails(ev Event, collector string) pdDetails {
 	return pdDetails{
 		Address: "", Site: "", Parent: "", Path: nil, Error: "", Since: "",
 		Failures: 0, Dependents: nil, EventID: ev.ID, Collector: collector, Implicit: false, Tailscaled: nil,
+		NearbyChange: "",
 	}
 }
 

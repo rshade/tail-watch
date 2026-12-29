@@ -178,6 +178,9 @@ func teamsDetail(ev Event) string {
 	if ev.Error != "" {
 		lines = append(lines, "error: "+teamsEscape(truncate(ev.Error, teamsMaxErrorLen)))
 	}
+	if near := nearbyText(ev); near != "" {
+		lines = append(lines, teamsEscape(near))
+	}
 	var tail []string
 	if ev.Since != nil {
 		tail = append(tail, "down since "+ev.Since.Time().UTC().Format(slackClockLayout))

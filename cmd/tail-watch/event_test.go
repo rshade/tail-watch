@@ -204,6 +204,7 @@ func TestPayloadGolden(t *testing.T) {
 			reasonEscalated,
 		),
 		"target.down":          down,
+		"target.down.nearby":   nearbyDown(nil),
 		"target.down.implicit": newDownEvent("evt_01JAB3K9T6M4X2Q8R7N5W0YZCE", goldenCollector(), implicit),
 		"target.down.warn":     newDownEvent("evt_01JAB3K9T6M4X2Q8R7N5W0YZCF", goldenCollector(), warn),
 		"target.recovered": newRecoveredEvent(
@@ -682,4 +683,81 @@ func TestEventDegradedPayload(t *testing.T) {
 	if _, hasPrev := m["previous_path"]; hasPrev {
 		t.Fatalf("latency_spike payload should omit empty previous_path: %s", raw)
 	}
+}
+
+// changeWording is how the sinks and the monitor page both word a change.
+// TestUIDetailBlock runs the same cases through ui/detail.js.
+func changeWording() map[string]changeEntry {
+	word := func(kind string, edit func(*changeEntry)) changeEntry {
+		e := newChange(kind, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), "nyc-router")
+		if edit != nil {
+			edit(&e)
+		}
+		return e
+	}
+	return map[string]changeEntry{
+		"joined the tailnet": word(changeJoined, nil),
+		"left the tailnet":   word(changeLeft, nil),
+		"came online":        word(changeOnline, nil),
+		"went offline":       word(changeOffline, nil),
+		"started serving 10.1.0.0/16 and stopped serving 10.2.0.0/16, 10.3.0.0/16": word(
+			changeRoutes, func(e *changeEntry) {
+				e.Added, e.Removed = []string{"10.1.0.0/16"}, []string{"10.2.0.0/16", "10.3.0.0/16"}
+			}),
+		"gained tag:a and lost tag:b": word(changeTags, func(e *changeEntry) {
+			e.Added, e.Removed = []string{"tag:a"}, []string{"tag:b"}
+		}),
+		"moved from router a to b":        word(changeRouter, func(e *changeEntry) { e.From, e.To = "a", "b" }),
+		"is no longer behind a":           word(changeRouter, func(e *changeEntry) { e.From = "a" }),
+		"turned node key expiry off":      word(changeKey, nil),
+		"node key now expires 2027-01-01": word(changeKey, func(e *changeEntry) { e.Expires = "2027-01-01" }),
+		"node key expired on 2026-06-01":  word(changeKey, func(e *changeEntry) { e.Expires = "2026-06-01" }),
+		"later-kind":                      word("later-kind", nil),
+	}
+}
+
+func TestNearbyText(t *testing.T) {
+	t.Parallel()
+	for want, entry := range changeWording() {
+		if got := changeWords(entry); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	down := newDownEvent("evt_D1", goldenCollector(), goldenTransition())
+	if got := nearbyText(down); got != "" {
+		t.Errorf("no change: %q", got)
+	}
+	since := down.Since.Time()
+	for _, tt := range []struct {
+		lead time.Duration
+		gap  bool
+		want string
+	}{
+		{0, false, "just before"},
+		{7 * time.Second, false, "7s before"},
+		{59*time.Second + 600*time.Millisecond, false, "1m before"},
+		{changesNearby, true, "15m before or earlier"},
+	} {
+		down.NearbyChange = sampleNearby(since.Add(-tt.lead))
+		down.NearbyChange.Gap = tt.gap
+		if got, want := nearbyText(
+			down,
+		), "Changed nearby: nyc-router stopped serving 10.20.0.0/16, "+tt.want; got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	down.NearbyChange.Removed = []string{"a", "b", "c", "d", "e"}
+	if got := nearbyText(down); !strings.Contains(got, "stopped serving a, b, c and 2 more, ") {
+		t.Errorf("five routes: %q", got)
+	}
+}
+
+// nearbyDown is a failure 7 seconds after the router dropped the route.
+func nearbyDown(edit func(*changeView)) Event {
+	down := newDownEvent("evt_01JAB3K9T6M4X2Q8R7N5W0YZCQ", goldenCollector(), goldenTransition())
+	down.NearbyChange = sampleNearby(down.Since.Time().Add(-7 * time.Second))
+	if edit != nil {
+		edit(down.NearbyChange)
+	}
+	return down
 }

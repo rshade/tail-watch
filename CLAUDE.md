@@ -89,6 +89,18 @@
   edited monitor's history. Readings are fixed arrays with NaN for missing; a new numeric
   figure needs a key in `historyHostKeys` or `historyTailscaleKeys`. `BenchmarkHistoryMemory`
   reports the cost. Endpoints: `/api/v1/summary` and `/api/v1/targets/{name}/history`.
+- `linelog.go` is a rotating append-only file per monitor
+  (`state_dir/monitors/<monitor>/`) that knows nothing about changes, so later history
+  can reuse it. Every path goes through an `os.Root`. `changes.go` finds, matches,
+  queues and reads tailnet changes. The fields on disk are fixed by
+  `TestChangeEntryFields`: read the `tailnet-changes` spec before adding one.
+  `presence.go` compares peers under its lock and reports after releasing it. After a
+  tailscaled restart the bus sends the peers first and `Running` in a later message, so
+  it compares on `Running`; comparing on the peer list recorded false changes. Router
+  moves are reported only by `finishRound` (`reportMoves`), because adding, editing or
+  deleting a monitor also republishes the parents. The notifier looks up `nearby_change`
+  once, when it builds a down event. `changeWords` (`event.go`) and `changeText`
+  (`ui/detail.js`) word the same change; `changeWording` in `event_test.go` runs both.
 - With the UI on, `GET /{$}` redirects (302) to `/ui/` and the browser keeps the fragment,
   so an alert's `<status_url>/#<name>` opens the monitor page with no sink change. The
   prober page is at `/debug/probes`, always, with a CSP that blocks its CDN script; with the

@@ -181,6 +181,7 @@ Served on the listen address by the collector, not under `--once`.
 | `/api/v1/summary` | Monitor API: `GET` each monitor's latest latency and passes in the last 30 minutes, keyed by target name. `404` unless the UI is on. |
 | `/api/v1/targets/{name}` | Monitor API: `PUT` replace, `DELETE` remove. |
 | `/api/v1/targets/{name}/history` | Monitor API: `GET` one monitor's runs and readings from the last 30 minutes. `404` for a name that is not a monitor, or when the UI is off. |
+| `/api/v1/targets/{name}/changes` | Monitor API: `GET` what changed on the tailnet around one monitor in the last 24 hours. `404` for a name that is not a monitor, or when the UI is off. |
 | `/api/v1/validate` | Monitor API: `POST` validate a monitor without saving it. |
 | `/api/v1/probe` | Monitor API: `POST` validate a monitor, then run each of its checks once without saving it. Authorized and audited like a write. |
 | `/api/v1/peers` | Monitor API: `GET` the tailnet peers the collector can currently see, for the address picker. `404` unless the UI is on. |
@@ -220,6 +221,15 @@ History is kept in memory while the UI is on: 30 minutes, and at most 360 runs
 per check and 120 readings per monitor. A restart, or an edit to the monitor,
 starts it again.
 
+`GET /api/v1/targets/{name}/changes` answers `now`, `down_since` while the
+monitor is `DOWN`, and `changes`, newest first. Each change has the fields of
+[`nearby_change`](payload.md#nearby_change). The list holds the monitor's own
+changes and those of the subnet router it is or was behind, at most 50. A node
+that repeats itself is cut to its newest 4 online and offline changes and its
+newest 10 of each other kind. While the monitor is `DOWN`, the changes just
+before and just after the failure are always there. `changes` is `[]` when
+nothing changed or when [nothing is recorded](config.md#recorded-changes).
+
 `POST /api/v1/silences` takes `target`, `reason`, and exactly one of
 `duration` (a Go duration) and `ends_at` (RFC 3339). The end must be after now
 and at most 24 hours ahead. The reason is trimmed, 1 to 200 characters, and
@@ -241,7 +251,7 @@ Write requests to `/api/v1/` must be `application/json` and must not carry an
 that fails them is `415` or `403` and changes nothing.
 
 With `collector.authorization` unset, every request that reaches the listener
-is permitted. With it set, `GET` on targets and their history, `/summary`,
+is permitted. With it set, `GET` on targets, their history and changes, `/summary`,
 `/peers`, `/routes`, `/sinks`, `/silences` and `/stats` needs `viewer`.
 `POST`, `PUT` and `DELETE` on targets and routes, `POST` and `DELETE` on
 silences, `POST /api/v1/validate`, `POST /api/v1/probe` and

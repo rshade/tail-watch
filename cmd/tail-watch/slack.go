@@ -327,6 +327,9 @@ func slackDown(ev Event, link, name string) (string, string) {
 	if ev.Error != "" {
 		lines = append(lines, "error: "+slackEscape(truncate(ev.Error, slackMaxErrorLen)))
 	}
+	if near := nearbyText(ev); near != "" {
+		lines = append(lines, slackEscape(near))
+	}
 	var tail []string
 	if ev.Since != nil {
 		tail = append(tail, "down since "+ev.Since.Time().UTC().Format(slackClockLayout))

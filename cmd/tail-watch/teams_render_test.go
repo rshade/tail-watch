@@ -141,7 +141,8 @@ func hostColor(t *testing.T, hostConfig map[string]any, name string) string {
 var teamsHeadlineColors = map[string]string{
 	"down": "attention", "escape": "attention", "long-error": "attention", "route-mention": "attention",
 	"router-14-deps": "attention", "status-link": "attention", "down-nearby": "attention",
-	"recovered": "good", "escalated": "warning", "flapping": "warning", "started": "default", "test": "default",
+	"down-offline": "attention",
+	"recovered":    "good", "escalated": "warning", "flapping": "warning", "started": "default", "test": "default",
 	"collector-impaired": "attention", "collector-recovered": "good",
 }
 

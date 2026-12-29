@@ -205,6 +205,7 @@ func TestPayloadGolden(t *testing.T) {
 		),
 		"target.down":          down,
 		"target.down.nearby":   nearbyDown(nil),
+		"target.down.offline":  offlineDown(),
 		"target.down.implicit": newDownEvent("evt_01JAB3K9T6M4X2Q8R7N5W0YZCE", goldenCollector(), implicit),
 		"target.down.warn":     newDownEvent("evt_01JAB3K9T6M4X2Q8R7N5W0YZCF", goldenCollector(), warn),
 		"target.recovered": newRecoveredEvent(
@@ -749,6 +750,30 @@ func TestNearbyText(t *testing.T) {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
+	for _, tt := range []struct {
+		after time.Duration
+		gap   bool
+		want  string
+	}{
+		{time.Millisecond, false, "reported just after"},
+		{1400 * time.Millisecond, false, "reported just after"},
+		{14 * time.Second, false, "reported 14s later"},
+		{14 * time.Second, true, "reported 14s later"},
+		{changesLate, false, "reported 2m later"},
+		{0, false, "just before"},
+		{-7 * time.Second, true, "7s before or earlier"},
+	} {
+		offline := newChange(changeOffline, since.Add(tt.after), "build-box")
+		offline.Gap = tt.gap
+		down.NearbyChange = &changeView{changeEntry: offline, Monitor: "build-box"}
+		if got, want := nearbyText(down), "Changed nearby: build-box went offline, "+tt.want; got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	down.NearbyChange = sampleNearby(since.Add(300 * time.Millisecond))
+	if got := nearbyText(down); !strings.HasSuffix(got, ", just before") {
+		t.Errorf("a start stored in whole seconds: %q", got)
+	}
 	down.NearbyChange.Removed = []string{"a", "b", "c", "d", "e"}
 	if got := nearbyText(down); !strings.Contains(got, "stopped serving a, b, c and 2 more, ") {
 		t.Errorf("five routes: %q", got)
@@ -762,5 +787,13 @@ func nearbyDown(edit func(*changeView)) Event {
 	if edit != nil {
 		edit(down.NearbyChange)
 	}
+	return down
+}
+
+// offlineDown is a failure whose node was reported offline 14 seconds later.
+func offlineDown() Event {
+	down := newDownEvent("evt_01JAB3K9T6M4X2Q8R7N5W0YZCR", goldenCollector(), goldenTransition())
+	offline := newChange(changeOffline, down.Since.Time().Add(14*time.Second), down.Target.Name)
+	down.NearbyChange = &changeView{changeEntry: offline, Monitor: down.Target.Name}
 	return down
 }

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -171,5 +172,62 @@ func TestAlertWithoutAReadableLog(t *testing.T) {
 	}
 	if !c.failed.Load() {
 		t.Error("the failed read was not reported")
+	}
+}
+
+// TestOfflineReportAroundAnAlert covers a node that Tailscale reports offline
+// after its checks started failing: the alert names it when the report is in,
+// never waits for it, and nothing is sent when it comes later.
+func TestOfflineReportAroundAnAlert(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		before bool
+	}{{"report first", true}, {"alert first", false}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, _, _ := changeFixture(t)
+			h := nearbyHarness(t, func(name string, start time.Time) *changeView { return c.nearby(name, "", start) })
+			down := downTransition(1, h.clock.Now())
+			report := func() { c.write("nyc-nas", newChange(changeOffline, down.Since.Add(14*time.Second), "nas")) }
+			if tt.before {
+				report()
+			}
+			h.n.ObserveTransition(down)
+			eventually(t, func() bool { return h.sinks["a"].callCount() == 1 })
+			if !tt.before {
+				report()
+			}
+			h.n.ObserveTransition(upTransition(2, h.clock.Now()))
+			eventually(t, func() bool { return h.sinks["a"].callCount() == 2 })
+			calls := h.sinks["a"].snapshot()
+			if typ, near := nearbyOf(t, calls[0]); typ != EventDown ||
+				strings.Contains(near, `"kind":"offline"`) != tt.before || (near != "") != tt.before {
+				t.Errorf("first event: %s with %q", typ, near)
+			}
+			if typ, near := nearbyOf(t, calls[1]); typ != EventRecovered || near != "" {
+				t.Errorf("second event: %s with %q", typ, near)
+			}
+		})
+	}
+}
+
+// TestEscalationIgnoresALaterOfflineReport covers an escalation hours after the
+// start: a node that went offline in between did not go offline near the start.
+func TestEscalationIgnoresALaterOfflineReport(t *testing.T) {
+	t.Parallel()
+	c, _, _ := changeFixture(t)
+	h := nearbyHarness(t, func(name string, start time.Time) *changeView { return c.nearby(name, "", start) })
+	warn := downTransition(1, h.clock.Now())
+	warn.Target.Severity = SeverityWarn
+	h.n.ObserveTransition(warn)
+	eventually(t, func() bool { return h.sinks["a"].callCount() == 1 })
+	c.write("nyc-nas", newChange(changeOffline, warn.Since.Add(time.Hour), "nas"))
+	page := downTransition(2, h.clock.Now().Add(3*time.Hour))
+	page.From, page.Since, page.DownSince = StateDown, warn.Since, warn.Since
+	h.n.ObserveTransition(page)
+	eventually(t, func() bool { return h.sinks["a"].callCount() == 3 })
+	if typ, near := nearbyOf(t, h.sinks["a"].snapshot()[2]); typ != EventDown || near != "" {
+		t.Errorf("escalation: %s with %q", typ, near)
 	}
 }

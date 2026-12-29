@@ -373,27 +373,100 @@ func TestChangeNeverStoresANodeKey(t *testing.T) {
 
 func TestNearbyChange(t *testing.T) {
 	t.Parallel()
+	type change struct {
+		node, kind string
+		after      time.Duration
+	}
+	const late = 14 * time.Second
 	for _, tt := range []struct {
-		name   string
-		before []time.Duration
-		want   time.Duration
+		name    string
+		changes []change
+		want    *change
 	}{
-		{"closest", []time.Duration{10 * time.Minute, 7 * time.Second}, 7 * time.Second},
-		{"same moment", []time.Duration{0}, 0},
-		{"15 minutes", []time.Duration{changesNearby}, changesNearby},
-		{"later than that", []time.Duration{changesNearby + time.Second}, -1},
-		{"after the failure", []time.Duration{-time.Second}, -1},
-		{"before and after", []time.Duration{time.Minute, -time.Second}, time.Minute},
-		{"nothing", nil, -1},
+		{"nothing", nil, nil},
+		{
+			"closest before",
+			[]change{{"router", changeTags, -10 * time.Minute}, {"router", changeRoutes, -7 * time.Second}},
+			&change{"router", changeRoutes, -7 * time.Second},
+		},
+		{"same moment", []change{{"nas", changeTags, 0}}, &change{"nas", changeTags, 0}},
+		{
+			"15 minutes before",
+			[]change{{"nas", changeTags, -changesNearby}},
+			&change{"nas", changeTags, -changesNearby},
+		},
+		{"longer before", []change{{"nas", changeTags, -changesNearby - time.Second}}, nil},
+		{"offline late", []change{{"nas", changeOffline, late}}, &change{"nas", changeOffline, late}},
+		{"router offline late", []change{{"router", changeOffline, late}}, &change{"router", changeOffline, late}},
+		{
+			"closer change before",
+			[]change{{"router", changeRoutes, -7 * time.Second}, {"router", changeOffline, late}},
+			&change{"router", changeRoutes, -7 * time.Second},
+		},
+		{
+			"older change before",
+			[]change{{"nas", changeTags, -10 * time.Minute}, {"nas", changeOffline, late}},
+			&change{"nas", changeOffline, late},
+		},
+		{
+			"change before out of range",
+			[]change{{"nas", changeTags, -time.Hour}, {"nas", changeOffline, late}},
+			&change{"nas", changeOffline, late},
+		},
+		{
+			"tie",
+			[]change{{"nas", changeTags, -late}, {"nas", changeOffline, late}},
+			&change{"nas", changeTags, -late},
+		},
+		{
+			"closest of two late reports",
+			[]change{{"router", changeOffline, late}, {"nas", changeOffline, 2 * late}},
+			&change{"router", changeOffline, late},
+		},
+		{"back online", []change{{"nas", changeOffline, late}, {"nas", changeOnline, late + 5*time.Second}}, nil},
+		{
+			"back online after the limit",
+			[]change{{"nas", changeOffline, late}, {"nas", changeOnline, time.Hour}},
+			nil,
+		},
+		{
+			"another node back online",
+			[]change{{"router", changeOffline, late}, {"nas", changeOnline, 2 * late}},
+			&change{"router", changeOffline, late},
+		},
+		{
+			"online, then offline",
+			[]change{{"nas", changeOnline, time.Second}, {"nas", changeOffline, late}},
+			&change{"nas", changeOffline, late},
+		},
+		{
+			"other late changes",
+			[]change{
+				{"router", changeRoutes, 5 * time.Second},
+				{"nas", changeTags, 5 * time.Second},
+				{"nas", changeLeft, 5 * time.Second},
+				{"nas", changeOnline, 5 * time.Second},
+			},
+			nil,
+		},
+		{
+			"2 minutes late",
+			[]change{{"nas", changeOffline, changesLate}},
+			&change{"nas", changeOffline, changesLate},
+		},
+		{"later than that", []change{{"nas", changeOffline, changesLate + time.Second}}, nil},
 	} {
 		c, clock, _ := changeFixture(t)
 		down := clock.Now()
-		for _, d := range tt.before {
-			c.write("router", newChange(changeOffline, down.Add(-d), "router"))
+		for _, ch := range tt.changes {
+			c.write(ch.node, newChange(ch.kind, down.Add(ch.after), ch.node))
 		}
-		got := c.nearby("nas", "router", down)
-		if (got != nil) != (tt.want >= 0) || (got != nil && down.Sub(got.At) != tt.want) {
-			t.Errorf("%s: %+v, want %s before", tt.name, got, tt.want)
+		var got *change
+		if near := c.nearby("nas", "router", down); near != nil {
+			got = &change{near.Monitor, near.Kind, near.At.Sub(down)}
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
 		}
 	}
 }

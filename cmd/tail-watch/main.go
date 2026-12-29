@@ -1143,7 +1143,7 @@ func (r *runtimeRegistry) RemoveTarget(name string) error {
 	return err
 }
 
-// nearbyChange is what changed around a target just before it started failing.
+// nearbyChange is what changed around a target near the start of a failure.
 func (a *app) nearbyChange(name string, start time.Time) *changeView {
 	return a.changes.nearby(name, a.class.Parent(name), start)
 }

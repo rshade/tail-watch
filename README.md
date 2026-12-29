@@ -37,8 +37,9 @@ suppressed NAS shown as "behind nyc-router"](docs/images/monitor-ui-list.png)
   Slack, Microsoft Teams, PagerDuty or a signed webhook. Routes pick which sinks
   hear a monitor, a sink can keep its queue on disk across restarts, and secrets
   can come from env vars, files or setec. An open warning escalates to a page when
-  a more urgent check fails. An alert names what changed on the tailnet just before
-  the failure, such as a router that dropped a route.
+  a more urgent check fails. An alert names what changed on the tailnet around
+  the start of the failure, such as a router that dropped a route or a node that
+  went offline.
 - **Prometheus metrics, health check and heartbeat.** `/metrics` and `/healthz` sit
   beside a status page at `/debug/probes`, and an optional dead-man's-switch heartbeat
   pings an external URL so a dead collector still alerts.

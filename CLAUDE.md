@@ -99,8 +99,12 @@
   it compares on `Running`; comparing on the peer list recorded false changes. Router
   moves are reported only by `finishRound` (`reportMoves`), because adding, editing or
   deleting a monitor also republishes the parents. The notifier looks up `nearby_change`
-  once, when it builds a down event. `changeWords` (`event.go`) and `changeText`
-  (`ui/detail.js`) word the same change; `changeWording` in `event_test.go` runs both.
+  once, when it builds a down event, and never waits for a change. After the start of a
+  failure only an `offline` report counts (`changesLate`, tied to `NEAR_AFTER_MS` in
+  `ui/detail.js` by `TestNearLimitsAgree`). A stored event keeps `since` in whole seconds,
+  so `nearbyText` checks the kind too, not only which time is later. `changeWords`
+  (`event.go`) and `changeText` (`ui/detail.js`) word the same change; `changeWording` in
+  `event_test.go` runs both.
 - With the UI on, `GET /{$}` redirects (302) to `/ui/` and the browser keeps the fragment,
   so an alert's `<status_url>/#<name>` opens the monitor page with no sink change. The
   prober page is at `/debug/probes`, always, with a CSP that blocks its CDN script; with the

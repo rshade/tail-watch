@@ -115,6 +115,7 @@ func TestPagerDutyGolden(t *testing.T) {
 	}{
 		{name: "down", ev: down, statusURL: ""},
 		{name: "down-nearby", ev: nearbyDown(nil), statusURL: ""},
+		{name: "down-offline", ev: offlineDown(), statusURL: ""},
 		{name: "warn", ev: newDownEvent("evt_W1", goldenCollector(), warn), statusURL: ""},
 		{name: "router-14-deps", ev: newDownEvent("evt_R14", goldenCollector(), router), statusURL: ""},
 		{name: "recovered", ev: newRecoveredEvent("evt_C1", goldenCollector(), inc, recAt, nil, ""), statusURL: ""},

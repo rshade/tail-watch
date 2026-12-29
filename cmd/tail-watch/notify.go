@@ -86,7 +86,7 @@ type notifier struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	// nearby finds what changed around a target just before a failure. Nil
+	// nearby finds what changed around a target near a failure's start. Nil
 	// names nothing. Set before Start.
 	nearby func(name string, start time.Time) *changeView //exhaustruct:optional
 

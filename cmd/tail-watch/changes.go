@@ -29,6 +29,9 @@ const (
 	changesNameMax   = 128
 	// changesNearby is how long before a failure a change is still worth naming.
 	changesNearby = 15 * time.Minute
+	// changesLate is how long after the start of a failure a node may still be
+	// reported offline and count. The monitor page has the same limit.
+	changesLate = 2 * time.Minute
 )
 
 const (
@@ -346,22 +349,33 @@ func (c *changeLog) recent(name, router string, downSince time.Time) []changeVie
 	return thinRepeats(c.around(name, router, c.clock.Now().Add(-changesWindow)), downSince)
 }
 
-// nearby is the last change around a monitor before it started failing, or nil
-// when nothing changed shortly before. It says what happened, not what caused
-// the failure.
+// nearby is the change around a monitor closest to the start of its failure, or
+// nil when nothing changed near it. Tailscale reports a node offline some time
+// after it stops answering, so that report also counts shortly after the start,
+// unless the node is back. Any other change after the start may be a
+// consequence. It says what happened, not what caused the failure.
 func (c *changeLog) nearby(name, router string, start time.Time) *changeView {
 	if c == nil || start.IsZero() {
 		return nil
 	}
+	var late *changeView
+	back := map[string]bool{}
 	for _, e := range c.around(name, router, start.Add(-changesWindow)) {
-		if !e.At.After(start) {
-			if start.Sub(e.At) > changesNearby {
-				return nil
+		after := e.At.Sub(start)
+		if after <= 0 {
+			if -after > changesNearby || (late != nil && late.At.Sub(start) < -after) {
+				return late
 			}
 			return &e
 		}
+		switch {
+		case e.Kind == changeOnline:
+			back[e.Node] = true
+		case e.Kind == changeOffline && after <= changesLate && !back[e.Node]:
+			late = &e
+		}
 	}
-	return nil
+	return late
 }
 
 // around is every change that concerns a monitor, newest first: its own, and

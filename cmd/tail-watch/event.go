@@ -135,8 +135,8 @@ type Event struct {
 	DownEventID       string           `json:"down_event_id,omitempty"`
 	Reason            string           `json:"reason,omitempty"`
 	Tailscaled        *EventTailscaled `json:"tailscaled,omitempty"`
-	// NearbyChange is what changed on the tailnet just before a target.down. It
-	// is not necessarily the cause.
+	// NearbyChange is what changed on the tailnet near the start of a
+	// target.down. It is not necessarily the cause.
 	NearbyChange *changeView `json:"nearby_change,omitempty"`
 }
 
@@ -454,17 +454,29 @@ func nearbyText(ev Event) string {
 	if c == nil || ev.Since == nil {
 		return ""
 	}
+	lead := ev.Since.Time().Sub(c.At).Round(time.Second)
 	when := "just"
-	if lead := ev.Since.Time().Sub(c.At).Round(time.Second); lead >= time.Minute {
-		when = fmt.Sprintf("%dm", int(lead.Minutes()))
-	} else if lead > time.Second {
-		when = fmt.Sprintf("%ds", int(lead.Seconds()))
+	if apart := lead.Abs(); apart >= time.Minute {
+		when = fmt.Sprintf("%dm", int(apart.Minutes()))
+	} else if apart > time.Second {
+		when = fmt.Sprintf("%ds", int(apart.Seconds()))
 	}
-	text := fmt.Sprintf("Changed nearby: %s %s, %s before", c.Monitor, changeWords(c.changeEntry), when)
-	if c.Gap {
-		text += " or earlier"
+	switch {
+	case c.Kind == changeOffline && c.At.After(ev.Since.Time()):
+		// Only an offline report counts after the start. The kind is checked too
+		// because a stored event keeps since in whole seconds, which can put a
+		// change from just before the start after it.
+		if when == "just" {
+			when = "reported just after"
+		} else {
+			when = "reported " + when + " later"
+		}
+	case c.Gap:
+		when += " before or earlier"
+	default:
+		when += " before"
 	}
-	return text
+	return fmt.Sprintf("Changed nearby: %s %s, %s", c.Monitor, changeWords(c.changeEntry), when)
 }
 
 func changeWords(c changeEntry) string {

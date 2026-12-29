@@ -83,14 +83,15 @@ footer. A missing variable prints
 `environment variable TEAMS_WEBHOOK_URL is unset or empty`; see
 [Troubleshoot](troubleshoot.md). Run `notify-test` after every config change.
 
-When something changed on the tailnet up to 15 minutes before a failure, the
+When something changed on the tailnet near the start of a failure, the
 down card has one more line after the error:
 
 ```text
 Changed nearby: nyc-router stopped serving 10.20.0.0/16, 7s before
 ```
 
-It is not necessarily the cause. See
+A node that Tailscale reported offline after its checks started failing reads
+`went offline, reported 14s later`. The change is not necessarily the cause. See
 [`nearby_change`](../reference/payload.md#nearby_change).
 
 For the event fields behind the card see the

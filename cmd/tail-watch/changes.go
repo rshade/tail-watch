@@ -53,6 +53,7 @@ type changeEntry struct {
 	// Expires is the date a node key expires. A key change without one means
 	// expiry was turned off.
 	Expires string `json:"expires,omitempty"`
+	Expired bool   `json:"expired,omitempty"`
 	From    string `json:"from,omitempty"`
 	To      string `json:"to,omitempty"`
 	// Gap marks a change found after a reconnect: it happened at some point
@@ -61,15 +62,15 @@ type changeEntry struct {
 }
 
 func newChange(kind string, at time.Time, node string) changeEntry {
-	if strings.HasPrefix(node, "nodekey:") {
+	if node == "" || strings.HasPrefix(node, "nodekey:") {
 		node = "unnamed node"
 	}
 	if len(node) > changesNameMax {
 		node = strings.ToValidUTF8(node[:changesNameMax], "")
 	}
 	return changeEntry{
-		At: at.UTC().Truncate(time.Millisecond), Node: node, Kind: kind,
-		Added: nil, Removed: nil, Expires: "", From: "", To: "", Gap: false,
+		At: at.UTC(), Node: node, Kind: kind,
+		Added: nil, Removed: nil, Expires: "", Expired: false, From: "", To: "", Gap: false,
 	}
 }
 
@@ -117,6 +118,7 @@ func diffPeer(prev, next *peerInfo, at time.Time) []changeEntry {
 		e := newChange(changeKey, at, next.Name)
 		if !next.KeyExpiry.IsZero() {
 			e.Expires = next.KeyExpiry.UTC().Format(time.DateOnly)
+			e.Expired = next.Expired || !next.KeyExpiry.After(at)
 		}
 		out = append(out, e)
 	}

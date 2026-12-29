@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -117,5 +118,33 @@ func TestLineLogAfterACrash(t *testing.T) {
 	c.write("nas", newChange(changeOnline, clock.Now(), "nas"))
 	if got := kinds(c.recent("nas", "", time.Time{})); got != "nas:offline nas:online" {
 		t.Errorf("around a torn line: %q", got)
+	}
+}
+
+// TestPruneKeepsTheSizeLimit prunes two nearly full files that each lose one line.
+func TestPruneKeepsTheSizeLimit(t *testing.T) {
+	t.Parallel()
+	c, _, dir := changeFixture(t)
+	c.files.maxBytes = 100
+	for i := range 9 {
+		if err := c.files.append("nas", fmt.Appendf(nil, `{"a":"012345678%d"}`, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := c.files.read("nas")
+	if err != nil || len(before) != 9 {
+		t.Fatalf("%d lines, %v", len(before), err)
+	}
+	if err = c.files.prune(func(line []byte) bool { return !bytes.Equal(line, before[0]) }); err != nil {
+		t.Fatal(err)
+	}
+	after, err := c.files.read("nas")
+	if err != nil || len(after) != 8 || !bytes.Equal(after[0], before[1]) || !bytes.Equal(after[7], before[8]) {
+		t.Fatalf("kept %q, %v", after, err)
+	}
+	for _, name := range []string{changesFile, changesFile + lineLogOld} {
+		if fi, statErr := os.Stat(filepath.Join(dir, "nas", name)); statErr != nil || fi.Size() > 100 {
+			t.Errorf("%s: %v %v", name, fi, statErr)
+		}
 	}
 }

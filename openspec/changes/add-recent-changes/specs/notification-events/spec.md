@@ -6,7 +6,7 @@
 
 A `target.down`, including one from an escalation, SHALL carry `nearby_change` when the
 failure has a nearby change (see `tailnet-changes`): `monitor`, `at`, `node` and `kind`, and
-`added`, `removed`, `expires`, `from`, `to` and `gap` where they apply. No other event SHALL
+`added`, `removed`, `expires`, `expired`, `from`, `to` and `gap` where they apply. No other event SHALL
 carry it, and an event SHALL NOT wait for one.
 
 #### Scenario: Router dropped the route

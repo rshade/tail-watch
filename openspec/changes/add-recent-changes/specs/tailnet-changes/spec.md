@@ -106,7 +106,7 @@ SHALL record nothing.
 
 ### Requirement: What a change holds
 
-A recorded change SHALL hold only `at`, `node`, `kind`, `added`, `removed`, `expires`,
+A recorded change SHALL hold only `at`, `node`, `kind`, `added`, `removed`, `expires`, `expired`,
 `from`, `to` and `gap`. tail-watch MUST NOT record node or machine keys, auth keys, node IP
 addresses, users, OS or client versions, check errors, response bodies, headers or sink
 URLs.

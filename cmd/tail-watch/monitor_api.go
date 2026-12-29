@@ -417,6 +417,9 @@ func (m *monitorManager) remove(name string) *apiError {
 	delete(m.live, name)
 	m.degrade.removeTarget(name)
 	m.dropSilence(name)
+	// An edit does not come through here, so it keeps the changes. The lock is
+	// still held, so a new monitor of this name cannot lose its own.
+	m.changes.forget(name)
 	return nil
 }
 
@@ -744,8 +747,6 @@ func (m *monitorManager) handleDelete(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, aerr)
 		return
 	}
-	// An edit removes and re-adds the target, so only a delete forgets.
-	m.changes.forget(name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

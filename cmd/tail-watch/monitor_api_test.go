@@ -1702,8 +1702,9 @@ func TestChangesSurviveAnEdit(t *testing.T) {
 	if got := c.recent("cam", "", time.Time{}); len(got) != 1 {
 		t.Fatalf("an edit left %v", got)
 	}
-	if status, body := e.do(t, http.MethodDelete, "/api/v1/targets/cam", ""); status != http.StatusNoContent {
-		t.Fatalf("delete: %d %s", status, body)
+	// The changes go before the name is free, or a new monitor could lose its own.
+	if aerr := e.mgr.remove("cam"); aerr != nil {
+		t.Fatalf("delete: %v", aerr)
 	}
 	if got := c.recent("cam", "", time.Time{}); len(got) != 0 {
 		t.Fatalf("a delete left %v", got)

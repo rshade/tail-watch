@@ -158,11 +158,18 @@ Viewers and editors can both do this.
 3. Read **Machine**. Figures that need a look are under **Needs attention**.
    Below it are the Node, Host and Tailscale figures, with the highest value
    and a trend for the last 30 minutes. A gap in a trend is a missing reading.
-4. An editor can click **Silence** here. See
+4. Read **Recent changes** at the bottom, when it is there. It lists what
+   changed on the tailnet around this monitor in the last 24 hours: its own
+   node, and the subnet router it is or was behind. While the monitor is down, a
+   change near the failure says how long before or after it came, and the
+   closest one is red. It is not necessarily the reason. **Show N older** shows
+   the rest.
+5. An editor can click **Silence** here. See
    [Silence a monitor](silence-a-monitor.md).
 
 The page updates while it is open. History starts when tail-watch starts, and
-again when the monitor is edited.
+again when the monitor is edited. Recent changes are kept in `state_dir` and
+survive both. See [Recorded changes](../reference/config.md#recorded-changes).
 
 A monitor created here has no machine figures: a `stats` field on a create or
 replace is rejected. When its parent has them, the page links to the parent. To

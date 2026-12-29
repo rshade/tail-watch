@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
@@ -59,6 +60,9 @@ type app struct {
 	// history keeps recent runs and readings while the UI is on. It stays nil
 	// when the UI is off and for --once.
 	history *historyStore //exhaustruct:optional
+	// changes keeps what changed on the tailnet around each monitor. It stays
+	// nil without a state_dir, in local-only mode and for --once.
+	changes *changeLog //exhaustruct:optional
 	// dynamic holds the entries read from targets.json when the UI is on.
 	dynamic []dynamicTarget
 	// uiRoutes holds the entries read from routes.json when the UI is on.
@@ -515,7 +519,9 @@ func (a *app) startCollectors(ctx context.Context, p *prober.Prober) *runtimeReg
 	a.class.addConsumer(al)
 	a.pub.add(a.class)
 	a.learner = newLearner(a.class)
+	a.startChanges(ctx, reg)
 	if a.notify != nil {
+		a.notify.nameChanges(a.nearbyChange)
 		a.notify.restoreOpen(targetNames(targets), al, a.class)
 		a.notify.Start(ctx)
 	}
@@ -728,6 +734,8 @@ func (a *app) mountMonitorUI(mux *http.ServeMux) {
 	}
 	mgr.stats = a.stats
 	mgr.history = a.history
+	mgr.changes = a.changes
+	mgr.routerOf = a.class.Parent
 	a.installCallerResolver(mgr)
 	mgr.routes(mux)
 	mux.Handle("/ui/", uiHandler())
@@ -808,6 +816,30 @@ func (a *app) startHistory() {
 	}
 	a.history = newHistoryStore(a.clock)
 	a.pub.add(a.history)
+}
+
+// startChanges records tailnet changes when there is a state_dir, with the UI
+// on or off, since an alert can name one too. It is wired before the notifier,
+// the bus watch and the learner start, which call it.
+func (a *app) startChanges(ctx context.Context, reg *runtimeRegistry) {
+	dir := a.cfg.Collector.StateDir
+	if a.once || a.cfg.Collector.LocalOnly || a.presence == nil || dir == "" {
+		return
+	}
+	changes, err := newChangeLog(a.log, a.clock, dir, reg.registered)
+	if err != nil {
+		a.log.WarnContext(ctx, "tailnet changes are not recorded", "err", err)
+		return
+	}
+	a.changes = changes
+	a.presence.onChange = changes.peersChanged
+	// The learner drops every router while this collector is disconnected.
+	a.class.onRouter = func(name, from, to string) {
+		if a.presence.steady() {
+			changes.routerChanged(name, from, to)
+		}
+	}
+	go changes.run(ctx)
 }
 
 // localOnlyIdentity sets the payload identity from the hostname and logs it.
@@ -1075,6 +1107,18 @@ func (r *runtimeRegistry) RemoveTarget(name string) error {
 		err = errors.Join(err, stop())
 	}
 	return err
+}
+
+// nearbyChange is what changed around a target just before it started failing.
+func (a *app) nearbyChange(name string, start time.Time) *changeView {
+	return a.changes.nearby(name, a.class.Parent(name), start)
+}
+
+// registered is every running target, found routers included.
+func (r *runtimeRegistry) registered() []*Target {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Collect(maps.Values(r.byName))
 }
 
 func (r *runtimeRegistry) IsDown(name string) bool {

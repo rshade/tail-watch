@@ -37,15 +37,17 @@ suppressed NAS shown as "behind nyc-router"](docs/images/monitor-ui-list.png)
   Slack, Microsoft Teams, PagerDuty or a signed webhook. Routes pick which sinks
   hear a monitor, a sink can keep its queue on disk across restarts, and secrets
   can come from env vars, files or setec. An open warning escalates to a page when
-  a more urgent check fails.
+  a more urgent check fails. An alert names what changed on the tailnet just before
+  the failure, such as a router that dropped a route.
 - **Prometheus metrics, health check and heartbeat.** `/metrics` and `/healthz` sit
   beside a status page at `/debug/probes`, and an optional dead-man's-switch heartbeat
   pings an external URL so a dead collector still alerts.
 - **An opt-in monitor UI** to add, edit and delete monitors and notification
   routes and to silence a monitor during maintenance, on a running collector.
   Each monitor has a page with its checks, its machine and Tailscale readings
-  and the last 30 minutes of both, and alerts link to it. Viewer and editor
-  roles can come from your tailnet policy.
+  and the last 30 minutes of both, and what changed around it in the last 24
+  hours. Alerts link to it. Viewer and editor roles can come from your tailnet
+  policy.
 - **One static binary and one YAML file.** It is also a container image, and it can
   run as a sidecar in a Kubernetes ProxyGroup.
 

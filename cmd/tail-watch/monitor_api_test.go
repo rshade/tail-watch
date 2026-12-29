@@ -1633,3 +1633,128 @@ func TestViewerWriteIsAudited(t *testing.T) {
 		}
 	}
 }
+
+func TestChangesEndpoint(t *testing.T) {
+	t.Parallel()
+	e, clock := historyAPI(t)
+	c, err := newChangeLog(slog.New(slog.DiscardHandler), clock, e.dir, e.reg.registered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.files.root.Close() })
+	e.app.changes, e.mgr.changes = c, c
+	const path = "/api/v1/targets/nyc-nas/changes"
+	if status, body := e.do(
+		t,
+		http.MethodGet,
+		path,
+		"",
+	); status != http.StatusOK ||
+		!strings.Contains(body, `"changes":[]`) {
+		t.Fatalf("empty: %d %s", status, body)
+	}
+	c.routerChanged("nyc-nas", "nyc-router", "")
+	drain(c)
+	if status, body := e.do(
+		t,
+		http.MethodGet,
+		path,
+		"",
+	); status != http.StatusOK ||
+		!strings.Contains(body, `"kind":"router"`) {
+		t.Fatalf("one: %d %s", status, body)
+	}
+	if status, _ := e.do(t, http.MethodGet, "/api/v1/targets/gone/changes", ""); status != http.StatusNotFound {
+		t.Fatalf("unknown monitor: %d", status)
+	}
+	for grant, want := range map[string]int{`{"role":"viewer"}`: http.StatusOK, `{"role":"owner"}`: http.StatusForbidden} {
+		e.useIdentity(whoisCaller("alice@example.com", "phone", nil, grant))
+		if status, body := e.do(
+			t,
+			http.MethodGet,
+			path,
+			"",
+			withHeader("X-Forwarded-For", "100.64.0.7"),
+		); status != want {
+			t.Errorf("%s: %d %s", grant, status, body)
+		}
+	}
+}
+
+func TestChangesSurviveAnEdit(t *testing.T) {
+	t.Parallel()
+	e, clock := historyAPI(t)
+	c, err := newChangeLog(slog.New(slog.DiscardHandler), clock, e.dir, e.reg.registered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.files.root.Close() })
+	e.app.changes, e.mgr.changes = c, c
+	const def = `{"name":"cam","addr":"10.0.0.9","checks":["icmp"]}`
+	if status, body := e.do(t, http.MethodPost, "/api/v1/targets", def); status != http.StatusCreated {
+		t.Fatalf("create: %d %s", status, body)
+	}
+	c.routerChanged("cam", "a", "b")
+	drain(c)
+	if status, body := e.do(t, http.MethodPut, "/api/v1/targets/cam", def); status != http.StatusOK {
+		t.Fatalf("edit: %d %s", status, body)
+	}
+	if got := c.recent("cam", "", time.Time{}); len(got) != 1 {
+		t.Fatalf("an edit left %v", got)
+	}
+	if status, body := e.do(t, http.MethodDelete, "/api/v1/targets/cam", ""); status != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", status, body)
+	}
+	if got := c.recent("cam", "", time.Time{}); len(got) != 0 {
+		t.Fatalf("a delete left %v", got)
+	}
+}
+
+// TestDeleteAndEditBehindRouter covers a monitor with a parent: removing it
+// also drops its parent edge, which is not a change on the tailnet.
+func TestDeleteAndEditBehindRouter(t *testing.T) {
+	t.Parallel()
+	e, clock := historyAPI(t)
+	c, err := newChangeLog(slog.New(slog.DiscardHandler), clock, e.dir, e.reg.registered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.files.root.Close() })
+	e.app.changes, e.mgr.changes = c, c
+	e.app.class.onRouter = c.routerChanged
+	const def = `{"name":"cam","addr":"10.0.0.9","checks":["icmp"],"parent":"nyc-router"}`
+	if status, body := e.do(t, http.MethodPost, "/api/v1/targets", def); status != http.StatusCreated {
+		t.Fatalf("create: %d %s", status, body)
+	}
+	if status, body := e.do(t, http.MethodPut, "/api/v1/targets/cam", def); status != http.StatusOK {
+		t.Fatalf("edit: %d %s", status, body)
+	}
+	drain(c)
+	if got := c.recent("cam", "", time.Time{}); len(got) != 0 {
+		t.Errorf("an edit recorded %+v", got)
+	}
+	c.routerChanged("cam", "a", "b")
+	if status, body := e.do(t, http.MethodDelete, "/api/v1/targets/cam", ""); status != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", status, body)
+	}
+	drain(c)
+	if _, statErr := os.Stat(filepath.Join(e.dir, changesDir, "cam")); !os.IsNotExist(statErr) {
+		t.Errorf("a queued change brought the folder back: %v", statErr)
+	}
+}
+
+func TestChangesSinceDown(t *testing.T) {
+	t.Parallel()
+	e, _ := historyAPI(t)
+	const path = "/api/v1/targets/nyc-nas/changes"
+	if _, body := e.do(t, http.MethodGet, path, ""); strings.Contains(body, "down_since") {
+		t.Fatalf("up: %s", body)
+	}
+	alerts := newFakeAlerts()
+	down := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	alerts.setSnapshot(namedSnap("nyc-nas", 1, StateDown, down, down))
+	e.mgr.alerts = alerts
+	if _, body := e.do(t, http.MethodGet, path, ""); !strings.Contains(body, `"down_since":"2026-12-29T14:00:00Z"`) {
+		t.Fatalf("down: %s", body)
+	}
+}

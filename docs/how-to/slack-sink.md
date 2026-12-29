@@ -91,5 +91,15 @@ appears in the channel. A missing variable prints
 `environment variable SLACK_WEBHOOK_URL is unset or empty`; see
 [Troubleshoot](troubleshoot.md). Run `notify-test` after every config change.
 
+When something changed on the tailnet up to 15 minutes before a failure, the
+down message has one more line after the error:
+
+```text
+Changed nearby: nyc-router stopped serving 10.20.0.0/16, 7s before
+```
+
+It is not necessarily the cause. See
+[`nearby_change`](../reference/payload.md#nearby_change).
+
 For the message fields see the [payload reference](../reference/payload.md).
 For sink options see the [configuration reference](../reference/config.md).

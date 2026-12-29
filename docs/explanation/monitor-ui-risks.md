@@ -37,7 +37,9 @@ address decides who can open a socket, and the tailnet ACL decides who can
 reach that address. Every request that reaches the listener is permitted.
 
 With `collector.authorization` set, the same decision reads a role from the
-tailnet policy. `viewer` can read monitors, routes and sinks. `editor` can
+tailnet policy. `viewer` can read monitors, routes, sinks and
+[recorded changes](../reference/config.md#recorded-changes): when a monitored
+node went offline, and which routes and tags it gained or lost. `editor` can
 change them, and can validate, preview and probe. A caller with no role gets
 `403` and nothing changes. How to grant the roles is in
 [Give the monitor UI viewer and editor roles](../how-to/monitor-ui-roles.md).

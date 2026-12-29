@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -55,6 +56,14 @@ const readings = [{at: at(0), host: {cpu_percent: 1}}, {at: at(15), host: {cpu_p
 eq("gap", trendSegments(readings, "host", "cpu_percent").map((s) => s.map((p) => p.value)), [[1, 2], [0]]);
 eq("no readings", trendSegments([], "host", "cpu_percent"), []);
 
+const change = (kind, more = {}) => ({at: at(-90), node: "nyc-router", kind, ...more});
+eq("change words", Object.values(wording).map(changeText), Object.keys(wording));
+eq("change when", [changeWhen(change("offline"), now), changeWhen(change("offline"), now, at(0)), changeWhen(change("offline"), now, at(-100)),
+  changeWhen(change("offline", {gap: true}), now)], ["1m ago", "1m before it went down", "10s after it went down", "1m ago, or earlier"]);
+eq("not near", changeWhen(change("offline"), now, at(-500)), "1m ago");
+const near = [change("online", {at: at(20)}), change("offline"), change("left", {at: at(-200)})];
+eq("closest", [closestChange(near, at(0))?.kind, closestChange(near, at(-95))?.kind, closestChange(near, at(9000)), closestChange(near)], ["online", "offline", null, null]);
+
 const list = summaryOf;
 const quiet = list({ok: true, latency_ms: 1.5, passed: 60, total: 60}, undefined);
 eq("no stats", [quiet.latency, quiet.passes, quiet.missed, quiet.gauges, quiet.hostError, quiet.urgent], ["1.5 ms", "60/60 passed", false, [], "", null]);
@@ -66,7 +75,20 @@ eq("key by the collector's clock", ["2026-06-01T00:00:00Z", "2026-06-10T00:00:00
   ["", "Node key: 10 days left", "Node key: expired"]);
 eq("exporter", ["refused", "timeout"].map((error) => list(null, {host: {error}}).hostError), ["node_exporter not running", "node_exporter not readable"]);
 `
-	src := statsJS(t) + jsBlock(t, "ui/detail.js", "// --- detail:", "// --- end detail ---")
+	wording, err := json.Marshal(changeWording())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "const wording = " + string(
+		wording,
+	) + ";\n" + statsJS(
+		t,
+	) + jsBlock(
+		t,
+		"ui/detail.js",
+		"// --- detail:",
+		"// --- end detail ---",
+	)
 	out := runJS(t, jsProblems+src+cases+jsReport)
 	if strings.TrimSpace(string(out)) != "" {
 		t.Fatalf("detail block:\n%s", out)

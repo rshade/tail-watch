@@ -93,6 +93,7 @@ exists. This is a project rule, not a preference.
 | Static targets, sinks, routes, defaults | The YAML config file |
 | UI-created monitors and routes | `targets.json` and `routes.json` under `collector.state_dir` |
 | Open incidents and delivery intents | `notification-state.json` and the disk queues, committed atomically |
+| Recent changes around a monitor | `monitors/<monitor>/changes.jsonl` under `collector.state_dir`, from the IPN bus; 30 days |
 | Behavior contract | `openspec/specs/` (archived OpenSpec specs) |
 | User-facing facts | `docs/reference/`, one fact per page |
 

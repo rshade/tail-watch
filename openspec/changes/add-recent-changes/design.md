@@ -128,3 +128,37 @@ starts on upgrade.
 Nothing to migrate. The folder appears at the first change after an upgrade. An older version
 ignores the folder and the extra payload field, so a rollback needs no cleanup; removing
 `state_dir/monitors` by hand is safe while tail-watch is stopped.
+
+## Validation
+
+### Security review (2026-12-29)
+
+A separate reviewer read the whole branch: paths, names, access, stored data, locks. No
+high or medium finding. Five smaller points were reproduced with a test, then fixed:
+
+- The prune held the file lock for the whole walk, so an alert could wait for it (1.4 s
+  with 100 full monitors). It now locks one folder at a time.
+- Comparing routes was quadratic and ran on every update: 289 ms for 10,000 unchanged
+  routes, under the presence lock. Unchanged lists are now skipped (8 µs) and others use a
+  set.
+- A learned router without any name was called after its node key. It is now `node`.
+- The files closed at the start of a shutdown, so a delete in that moment left the
+  changes behind. They now stay open until the process ends.
+- `state_dir` was created only when a sink was configured, so recording could fail without
+  one. The change log now creates it too.
+
+### Live run (2026-12-29)
+
+On the lab tailnet with `scripts/live-stack.sh`:
+
+- `nyc-router` dropped `10.10.53.0/24`, and `nyc-nas` started failing 1 s later. The page,
+  the webhook event and the Teams card named the change, and Slack accepted the alert. The
+  Slack webhook was real; the Teams card went to the stack's local receiver, because no
+  Teams webhook exists for live tests.
+- A node was stopped. Tailscale reported it offline 14 s after its checks started failing,
+  so the alert named no change and the page shows it after the failure.
+- A standby took over the route: `nyc-dns` moved from `nyc-router` to `standby`, as found by
+  the learner. Editing the monitor of `standby` recorded nothing.
+- The collector's tailscaled restarted while the standby dropped its route. The change was
+  recorded with `gap: true` and nothing else was.
+- The collector restarted. Earlier changes were still listed.

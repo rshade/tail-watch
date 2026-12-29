@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -459,4 +461,76 @@ func TestPresenceKeyExpiry(t *testing.T) {
 	if !ok || !peer.KeyExpiry.Equal(exp) || !peer.Expired {
 		t.Fatalf("node upsert key expiry %+v", peer)
 	}
+}
+
+// TestPresenceReportsChanges covers a reconnect: the first view and a view from
+// a tailscaled that is still starting are not compared.
+func TestPresenceReportsChanges(t *testing.T) {
+	t.Parallel()
+	p := newPresence(nil, nil, nil)
+	var got []string
+	p.onChange = func(deltas []peerDelta) {
+		for _, d := range deltas {
+			for _, e := range d.entries {
+				got = append(got, fmt.Sprintf("%s %s %v", e.Node, e.Kind, e.Gap))
+			}
+		}
+	}
+	expect := func(step string, want ...string) {
+		t.Helper()
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", step, got, want)
+		}
+		got = nil
+	}
+	p.apply(ipn.Notify{InitialStatus: presenceStatus()})
+	expect("first view")
+	p.apply(ipn.Notify{PeersChanged: []*tailcfg.Node{nycNode(false)}})
+	expect("update", "nyc-router offline false", "nyc-router routes false")
+	p.apply(ipn.Notify{PeersRemoved: []tailcfg.NodeID{2, 99}})
+	expect("removal", "sfo-router left false")
+
+	p.markUnseeded()
+	// What tailscaled 1.106.4 sends when it restarts, traced on the live stack:
+	// no peers, then the peers, then Starting, then Running on its own.
+	empty := new(ipnstate.Status)
+	empty.BackendState = ipn.NoState.String()
+	p.apply(ipn.Notify{InitialStatus: empty})
+	expect("restarting")
+	p.apply(ipn.Notify{PeersChanged: []*tailcfg.Node{nycNode(true)}})
+	starting, running := ipn.Starting, ipn.Running
+	p.apply(ipn.Notify{State: &starting})
+	expect("starting")
+	if p.steady() {
+		t.Error("steady before tailscaled runs")
+	}
+	filling := presenceStatus()
+	filling.BackendState = starting.String()
+	delete(filling.Peer, peerKey(filling, 2))
+	p.apply(ipn.Notify{InitialStatus: filling})
+	expect("connected while starting")
+	p.apply(ipn.Notify{State: &running})
+	expect("running", "nyc-router online true", "nyc-router routes true")
+	if !p.steady() {
+		t.Error("not steady once tailscaled runs")
+	}
+	p.apply(ipn.Notify{PeersChanged: []*tailcfg.Node{nycNode(true)}})
+	expect("recording again", "nyc-router routes false")
+	p.markUnseeded()
+	back := presenceStatus()
+	back.BackendState = ipn.Running.String()
+	p.apply(ipn.Notify{InitialStatus: back})
+	expect("back", "nyc-router routes true", "sfo-router joined true")
+	p.apply(ipn.Notify{InitialStatus: back})
+	expect("same view again")
+}
+
+func peerKey(st *ipnstate.Status, id tailcfg.NodeID) key.NodePublic {
+	for k, peer := range st.Peer {
+		if peer.NodeID == id {
+			return k
+		}
+	}
+	return key.NodePublic{}
 }

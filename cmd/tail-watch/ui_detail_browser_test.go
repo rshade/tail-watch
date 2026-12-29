@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -355,5 +357,109 @@ func TestUIBrowserStatusPageLoadsNothing(t *testing.T) {
 	}
 	if len(blocked) == 0 {
 		t.Log("the prober page no longer asks for anything the policy blocks")
+	}
+}
+
+// changesEnv is nyc-nas behind nyc-router, which has changed 19 times.
+func changesEnv(t *testing.T) (*apiEnv, *changeLog, time.Time) {
+	t.Helper()
+	e, clock := historyAPI(t)
+	c, err := newChangeLog(slog.New(slog.DiscardHandler), clock, e.dir, e.reg.registered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.files.root.Close() })
+	e.app.changes, e.mgr.changes = c, c
+	e.mgr.routerOf = func(string) string { return "nyc-router" }
+	for i := range 19 {
+		change := newChange(changeRoutes, clock.Now(), "<img src=x onerror=window.pwned=1>")
+		if i%2 == 1 {
+			change.Kind = changeTags
+		}
+		change.Removed = []string{fmt.Sprintf("item-%d", i)}
+		c.write("nyc-router", change)
+		clock.Advance(20 * time.Minute)
+	}
+	return e, c, clock.Now()
+}
+
+func TestUIBrowserRecentChanges(t *testing.T) {
+	t.Parallel()
+	e, c, now := changesEnv(t)
+	page := viewerUI(t, e)
+	openDetail(t, page, "nyc-nas")
+	waitVisibleWithin(t, page, "#detail-changes", uiPollInterval)
+	const look = `() => {
+		const rows = [...document.querySelectorAll("#detail-changes tbody tr")];
+		return {
+			rows: rows.length,
+			first: rows[0].innerText.replace(/\s+/g, " "),
+			link: rows[0].querySelector("a").getAttribute("href"),
+			marked: rows.map((row, i) => (row.querySelector(".tone-down") ? i : "")).join(""),
+			last: [...document.querySelectorAll("#detail h3")].at(-1).textContent,
+			pwned: String(window.pwned),
+		};
+	}`
+	got := evalMap(t, page, look)
+	first, _ := got["first"].(string)
+	if jsNum(got["rows"]) != 10 || got["link"] != "#monitor/nyc-router" || got["last"] != "Recent changes" ||
+		got["marked"] != "" || got["pwned"] != "undefined" ||
+		!strings.Contains(first, "<img src=x") || !strings.Contains(first, "stopped serving item-18") {
+		t.Fatalf("up: %#v", got)
+	}
+	clickSel(t, page, `#detail button:has-text("Show 9 older")`)
+	waitVisibleWithin(t, page, "#detail-changes tr:nth-child(19)", uiPollInterval)
+
+	early := newChange(changeOnline, now.Add(-3*time.Minute), "nyc-router")
+	c.write("nyc-router", early)
+	late := newChange(changeOffline, now, "nyc-router")
+	late.At = now.Add(-46 * time.Second)
+	c.write("nyc-router", late)
+	alerts := newFakeAlerts()
+	down := now.Add(-time.Minute)
+	alerts.setSnapshot(namedSnap("nyc-nas", 1, StateDown, down, down))
+	e.mgr.mu.Lock()
+	e.mgr.alerts = alerts
+	e.mgr.mu.Unlock()
+	waitVisibleWithin(
+		t,
+		page,
+		`#detail-changes tr:first-child .tone-down:has-text("14s after it went down")`,
+		statsWait,
+	)
+	if got = evalMap(t, page, look); jsNum(got["rows"]) != 21 || got["marked"] != "0" {
+		t.Fatalf("down: %#v", got)
+	}
+
+	if err := page.SetViewportSize(statsPhoneWidth, statsPhoneHeight); err != nil {
+		t.Fatal(err)
+	}
+	wantNoSideScroll(t, page)
+	clickSel(t, page, "#detail-changes tr:first-child a")
+	waitVisibleWithin(t, page, `#detail[data-name="nyc-router"] #detail-changes`, uiPollInterval)
+	if got = evalMap(
+		t,
+		page,
+		`() => ({rows: document.querySelectorAll("#detail-changes tbody tr").length})`,
+	); jsNum(
+		got["rows"],
+	) != 10 {
+		t.Fatalf("another monitor kept the older rows open: %#v", got)
+	}
+}
+
+func TestUIBrowserNoRecentChanges(t *testing.T) {
+	t.Parallel()
+	page := viewerUI(t, detailEnv(t))
+	openDetail(t, page, "bield")
+	if got := evalMap(
+		t,
+		page,
+		`() => ({text: document.querySelector("#detail").innerText})`,
+	); strings.Contains(
+		fmt.Sprint(got["text"]),
+		"Recent changes",
+	) {
+		t.Fatal("a quiet monitor has the heading")
 	}
 }

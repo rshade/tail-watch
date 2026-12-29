@@ -7,6 +7,7 @@ import (
 	"io"
 	"path"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -128,6 +129,9 @@ type Event struct {
 	DownEventID     string           `json:"down_event_id,omitempty"`
 	Reason          string           `json:"reason,omitempty"`
 	Tailscaled      *EventTailscaled `json:"tailscaled,omitempty"`
+	// NearbyChange is what changed on the tailnet just before a target.down. It
+	// is not necessarily the cause.
+	NearbyChange *changeView `json:"nearby_change,omitempty"`
 }
 
 func depsPtr(d []string) *[]string {
@@ -172,9 +176,26 @@ func errString(err error) string {
 // baseEvent fills the fields every payload carries.
 func baseEvent(id string, typ EventType, sev Severity, at time.Time, col CollectorInfo) Event {
 	return Event{
-		Version: eventVersion, ID: id, Type: typ, Severity: sev, Time: stamp(at), Late: false,
-		Collector: col, Target: nil, Check: "", Layer: "", Error: "", Since: nil, Failures: 0,
-		Path: nil, Dependents: nil, DurationSeconds: nil, DownEventID: "", Reason: "", Tailscaled: nil,
+		Version:         eventVersion,
+		ID:              id,
+		Type:            typ,
+		Severity:        sev,
+		Time:            stamp(at),
+		Late:            false,
+		Collector:       col,
+		Target:          nil,
+		Check:           "",
+		Layer:           "",
+		Error:           "",
+		Since:           nil,
+		Failures:        0,
+		Path:            nil,
+		Dependents:      nil,
+		DurationSeconds: nil,
+		DownEventID:     "",
+		Reason:          "",
+		Tailscaled:      nil,
+		NearbyChange:    nil,
 	}
 }
 
@@ -401,4 +422,77 @@ func (s SinkConfig) explain(ev Event, tags []string) (bool, string) {
 func (s SinkConfig) accepts(ev Event, tags []string) bool {
 	ok, _ := s.explain(ev, tags)
 	return ok
+}
+
+// nearbyNames is how many routes or tags a message names in each direction.
+const nearbyNames = 3
+
+// nearbyText is the line a sink shows for an event's nearby change, or "" for
+// none. The caller escapes it. changeText in ui/detail.js words the same change
+// for the monitor page.
+func nearbyText(ev Event) string {
+	c := ev.NearbyChange
+	if c == nil || ev.Since == nil {
+		return ""
+	}
+	when := "just"
+	if lead := ev.Since.Time().Sub(c.At).Round(time.Second); lead >= time.Minute {
+		when = fmt.Sprintf("%dm", int(lead.Minutes()))
+	} else if lead > time.Second {
+		when = fmt.Sprintf("%ds", int(lead.Seconds()))
+	}
+	text := fmt.Sprintf("Changed nearby: %s %s, %s before", c.Monitor, changeWords(c.changeEntry), when)
+	if c.Gap {
+		text += " or earlier"
+	}
+	return text
+}
+
+func changeWords(c changeEntry) string {
+	switch c.Kind {
+	case changeJoined:
+		return "joined the tailnet"
+	case changeLeft:
+		return "left the tailnet"
+	case changeOnline:
+		return "came online"
+	case changeOffline:
+		return "went offline"
+	case changeRoutes:
+		return bothWays(c, "started serving", "stopped serving")
+	case changeTags:
+		return bothWays(c, "gained", "lost")
+	case changeRouter:
+		if c.To == "" {
+			return "is no longer behind " + c.From
+		}
+		return "moved from router " + c.From + " to " + c.To
+	case changeKey:
+		switch {
+		case c.Expires == "":
+			return "turned node key expiry off"
+		case c.Expires <= c.At.UTC().Format(time.DateOnly):
+			return "node key expired on " + c.Expires
+		}
+		return "node key now expires " + c.Expires
+	}
+	return c.Kind
+}
+
+func bothWays(c changeEntry, gained, lost string) string {
+	var parts []string
+	for _, side := range []struct {
+		verb  string
+		names []string
+	}{{gained, c.Added}, {lost, c.Removed}} {
+		if len(side.names) == 0 {
+			continue
+		}
+		part := side.verb + " " + strings.Join(side.names[:min(len(side.names), nearbyNames)], ", ")
+		if more := len(side.names) - nearbyNames; more > 0 {
+			part += fmt.Sprintf(" and %d more", more)
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, " and ")
 }

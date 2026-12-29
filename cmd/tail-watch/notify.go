@@ -76,6 +76,10 @@ type notifier struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
+	// nearby finds what changed around a target just before a failure. Nil
+	// names nothing. Set before Start.
+	nearby func(name string, start time.Time) *changeView //exhaustruct:optional
+
 	// routes is the latest published route snapshot. A nil load means no routes.
 	routes atomic.Pointer[routeTable]
 }
@@ -147,6 +151,24 @@ func (n *notifier) attach(al alertBridge, tags func(string) []string) {
 	defer n.mu.Unlock()
 	n.cfg.Alerts = al
 	n.cfg.Tags = tags
+}
+
+// nameChanges makes down events name the change found by nearby. Call it before
+// Start.
+func (n *notifier) nameChanges(nearby func(name string, start time.Time) *changeView) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.nearby = nearby
+}
+
+// downEventLocked builds a down event. The nearby change is looked up once,
+// here, so every sink and every retry names the same one.
+func (n *notifier) downEventLocked(id string, tr Transition, routes *routeTable) Event {
+	ev := newDownEventIn(id, n.cfg.Collector, tr, routes)
+	if n.nearby != nil {
+		ev.NearbyChange = n.nearby(tr.Target.Name, downSinceOf(tr))
+	}
+	return ev
 }
 
 // ObserveTransition queues tr without I/O or waiting. A full intake drops the
@@ -383,7 +405,7 @@ func (n *notifier) openDownLocked(tr Transition) bool {
 	if !ok {
 		return false
 	}
-	ev := newDownEventIn(id, n.cfg.Collector, tr, n.routes.Load())
+	ev := n.downEventLocked(id, tr, n.routes.Load())
 	sinks, mention := n.routeLocked(ev, tr.Target.Route)
 	n.b.openIncident(ev, targetDefOf(tr.Target), downSinceOf(tr), sinks, mention)
 	n.log.Info("incident opened", "target", name, "event", id, "check", tr.Check, "layer", string(tr.Layer))
@@ -523,7 +545,7 @@ func (n *notifier) escalateLocked(inc *incident, tr Transition, routes *routeTab
 	if !ok {
 		return false
 	}
-	ev := newDownEventIn(id, n.cfg.Collector, tr, routes)
+	ev := n.downEventLocked(id, tr, routes)
 	if !n.closeLocked(inc, tr.At, nil, reasonEscalated) {
 		return false
 	}

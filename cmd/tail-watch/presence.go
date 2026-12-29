@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -76,6 +77,19 @@ type presence struct {
 	handler func(string) (tailcfg.NodeID, bool)
 	subs    []chan struct{}
 	waiters []chan struct{}
+
+	// onChange hears what each bus message changed, after the lock is released.
+	onChange func([]peerDelta) //exhaustruct:optional
+	// before is the last peer map seen while tailscaled was running. It is what
+	// the next one is compared with. Nil until the first.
+	before map[tailcfg.NodeID]peerInfo //exhaustruct:optional
+	// away is set from a disconnect until tailscaled reports Running again, so
+	// a restart does not read as every node leaving and joining.
+	away bool //exhaustruct:optional
+	// suffix is this tailnet's MagicDNS suffix. A node shared in from another
+	// tailnet has a different one.
+	suffix string      //exhaustruct:optional
+	deltas []peerDelta //exhaustruct:optional
 }
 
 func newPresence(
@@ -381,8 +395,16 @@ func (p *presence) apply(n ipn.Notify) {
 	if p == nil {
 		return
 	}
+	deltas := p.fold(n)
+	if p.onChange != nil && len(deltas) > 0 {
+		p.onChange(deltas)
+	}
+}
+
+func (p *presence) fold(n ipn.Notify) []peerDelta {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.deltas = nil
 	if n.InitialStatus != nil {
 		p.seedLocked(n.InitialStatus)
 	}
@@ -393,11 +415,85 @@ func (p *presence) apply(n ipn.Notify) {
 		p.upsertNodeLocked(node)
 	}
 	for _, id := range n.PeersRemoved {
+		p.noteLocked(id, nil)
 		delete(p.peers, id)
 	}
-	if n.State != nil && *n.State != ipn.Running {
-		p.seeded = false
+	switch {
+	case n.State != nil && *n.State != ipn.Running:
+		p.leaveLocked()
+	case n.State != nil && (p.away || p.before == nil):
+		// A tailscaled that restarted sends its peers first and says Running
+		// in a later message.
+		p.compareLocked(p.peers)
 	}
+	return p.deltas
+}
+
+// steady reports whether the view is complete: tailscaled is running, and what
+// changes now is a change on the tailnet and not this collector reconnecting.
+func (p *presence) steady() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.before != nil && !p.away
+}
+
+// noteLocked queues what replacing peer id with next changes. A nil next is a
+// removal. Call it before the map is updated.
+func (p *presence) noteLocked(id tailcfg.NodeID, next *peerInfo) {
+	if p.onChange == nil || p.before == nil || p.away {
+		return
+	}
+	var prev *peerInfo
+	if peer, ok := p.peers[id]; ok {
+		prev = &peer
+	}
+	p.diffLocked(prev, next, false)
+}
+
+func (p *presence) diffLocked(prev, next *peerInfo, gap bool) {
+	entries := diffPeer(prev, next, p.clock.Now())
+	if len(entries) == 0 {
+		return
+	}
+	for i := range entries {
+		entries[i].Gap = gap
+	}
+	p.deltas = append(p.deltas, peerDelta{prev: prev, next: next, suffix: p.suffix, entries: entries})
+}
+
+// leaveLocked marks the view unknown and keeps the last good one to compare
+// the next with.
+func (p *presence) leaveLocked() {
+	if p.seeded && !p.away {
+		p.before = maps.Clone(p.peers)
+	}
+	p.seeded = false
+	p.away = true
+}
+
+// compareLocked notes what changed since the last complete view. The first has
+// nothing to compare with.
+func (p *presence) compareLocked(next map[tailcfg.NodeID]peerInfo) {
+	before := p.before
+	if before != nil && !p.away {
+		before = p.peers
+	}
+	if before != nil && p.onChange != nil {
+		for id, peer := range next {
+			if old, ok := before[id]; ok {
+				p.diffLocked(&old, &peer, true)
+			} else {
+				p.diffLocked(nil, &peer, true)
+			}
+		}
+		for id, old := range before {
+			if _, ok := next[id]; !ok {
+				p.diffLocked(&old, nil, true)
+			}
+		}
+	}
+	p.before = next
+	p.away = false
 }
 
 func (p *presence) seedLocked(st *ipnstate.Status) {
@@ -410,6 +506,14 @@ func (p *presence) seedLocked(st *ipnstate.Status) {
 			}
 			next[info.NodeID] = info
 		}
+	}
+	if suffix := magicSuffix(st); suffix != "" {
+		p.suffix = suffix
+	}
+	if st != nil && (st.BackendState == "" || st.BackendState == ipn.Running.String()) {
+		p.compareLocked(next)
+	} else {
+		p.leaveLocked()
 	}
 	p.peers = next
 	p.seeded = true
@@ -435,6 +539,7 @@ func (p *presence) applyPatchLocked(ch *tailcfg.PeerChange) {
 		peer.KeyExpiry = *ch.KeyExpiry
 		peer.Expired = false
 	}
+	p.noteLocked(ch.NodeID, &peer)
 	p.peers[ch.NodeID] = peer
 }
 
@@ -444,6 +549,7 @@ func (p *presence) upsertNodeLocked(n *tailcfg.Node) {
 		return
 	}
 	prev, had := p.peers[info.NodeID]
+	p.noteLocked(info.NodeID, &info)
 	p.peers[info.NodeID] = info
 	if had && samePrefixes(prev.Routes, info.Routes) {
 		return
@@ -467,7 +573,7 @@ func (p *presence) signalLocked() {
 
 func (p *presence) markUnseeded() {
 	p.mu.Lock()
-	p.seeded = false
+	p.leaveLocked()
 	p.mu.Unlock()
 }
 

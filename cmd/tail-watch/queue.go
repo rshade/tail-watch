@@ -308,6 +308,11 @@ func (b *book) restoreQueues(queues map[string][]*queued) {
 			continue
 		}
 		for _, it := range queues[name] {
+			// A stored event keeps since in whole seconds. Its incident has the
+			// exact start, which the text of a nearby change is worded from.
+			if inc := b.incidents[it.IncidentID]; inc != nil && it.Event.Type == EventDown {
+				it.Event.Since = stampPtr(inc.DownSince)
+			}
 			b.queues[name].push(it)
 		}
 	}

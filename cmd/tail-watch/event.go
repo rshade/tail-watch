@@ -435,23 +435,20 @@ func nearbyText(ev Event) string {
 	if c == nil || ev.Since == nil {
 		return ""
 	}
-	lead := ev.Since.Time().Sub(c.At).Round(time.Second)
+	late := c.At.Sub(ev.Since.Time())
 	when := "just"
-	if apart := lead.Abs(); apart >= time.Minute {
-		when = fmt.Sprintf("%dm", int(apart.Minutes()))
-	} else if apart > time.Second {
+	if apart := late.Abs(); apart >= 2*time.Second {
+		apart = apart.Round(time.Second)
 		when = fmt.Sprintf("%ds", int(apart.Seconds()))
+		if apart >= time.Minute {
+			when = fmt.Sprintf("%dm", int(apart.Minutes()))
+		}
 	}
 	switch {
-	case c.Kind == changeOffline && c.At.After(ev.Since.Time()):
-		// Only an offline report counts after the start. The kind is checked too
-		// because a stored event keeps since in whole seconds, which can put a
-		// change from just before the start after it.
-		if when == "just" {
-			when = "reported just after"
-		} else {
-			when = "reported " + when + " later"
-		}
+	case late > 0 && when == "just":
+		when = "reported just after"
+	case late > 0:
+		when = "reported " + when + " later"
 	case c.Gap:
 		when += " before or earlier"
 	default:

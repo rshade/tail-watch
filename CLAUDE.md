@@ -102,7 +102,7 @@
   once, when it builds a down event, and never waits for a change. After the start of a
   failure only an `offline` report counts (`changesLate`, tied to `NEAR_AFTER_MS` in
   `ui/detail.js` by `TestNearLimitsAgree`). A stored event keeps `since` in whole seconds,
-  so `nearbyText` checks the kind too, not only which time is later. `changeWords`
+  so `restoreQueues` takes the exact start from the incident's `down_since`. `changeWords`
   (`event.go`) and `changeText` (`ui/detail.js`) word the same change; `changeWording` in
   `event_test.go` runs both.
 - With the UI on, `GET /{$}` redirects (302) to `/ui/` and the browser keeps the fragment,

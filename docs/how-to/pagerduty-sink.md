@@ -80,17 +80,18 @@ Two collectors that watch the same target and check share one PagerDuty alert,
 because they send the same `dedup_key`. The first recovery resolves it for
 both. Use a different integration key for each collector when that matters.
 
-## What changed before the failure
+## What changed near the failure
 
-When something changed on the tailnet up to 15 minutes before a failure, the
+When something changed on the tailnet near the start of a failure, the
 trigger has it in `custom_details.nearby_change`:
 
 ```text
 Changed nearby: nyc-router stopped serving 10.20.0.0/16, 7s before
 ```
 
-It is not necessarily the cause, and it does not change the summary, the
-severity or the `dedup_key`. See
+A node that Tailscale reported offline after its checks started failing reads
+`went offline, reported 14s later`. The change is not necessarily the cause, and
+it does not change the summary, the severity or the `dedup_key`. See
 [`nearby_change`](../reference/payload.md#nearby_change).
 
 ## When the collector is impaired

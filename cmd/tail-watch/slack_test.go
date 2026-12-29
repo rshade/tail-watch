@@ -108,6 +108,7 @@ func TestSlackGolden(t *testing.T) {
 		"recovered-escalated": renderJSON(t, []Event{escalated}, slackSinkCfg(nil)),
 		"down":                renderJSON(t, []Event{down}, slackSinkCfg(nil)),
 		"down-nearby":         renderJSON(t, []Event{nearbyDown(nil)}, slackSinkCfg(nil)),
+		"down-offline":        renderJSON(t, []Event{offlineDown()}, slackSinkCfg(nil)),
 		"down-mention":        renderJSON(t, []Event{down}, mention),
 		"recovered":           renderJSON(t, []Event{rec}, mention),
 		"router-14-deps":      renderJSON(t, []Event{routerDown}, slackSinkCfg(nil)),

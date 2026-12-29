@@ -132,8 +132,9 @@ func TestTeamsGolden(t *testing.T) {
 	escalated.Check = warnTier
 
 	cases := map[string][]byte{
-		"escalated": renderTeamsJSON(t, []Event{escalated}, teamsSinkCfg(nil)),
-		"down":      renderTeamsJSON(t, []Event{down}, teamsSinkCfg(nil)),
+		"escalated":    renderTeamsJSON(t, []Event{escalated}, teamsSinkCfg(nil)),
+		"down":         renderTeamsJSON(t, []Event{down}, teamsSinkCfg(nil)),
+		"down-offline": renderTeamsJSON(t, []Event{offlineDown()}, teamsSinkCfg(nil)),
 		"down-nearby": renderTeamsJSON(
 			t,
 			[]Event{nearbyDown(func(c *changeView) { c.Kind, c.Removed = changeTags, []string{"tag:_nas_"} })},

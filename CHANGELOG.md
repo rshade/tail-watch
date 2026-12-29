@@ -19,9 +19,10 @@
 - `GET /api/v1/summary` and `GET /api/v1/targets/{name}/history`.
 - Recent changes: what changed on the tailnet around a monitor, such as a router
   that dropped a route, is on the monitor's page and at
-  `GET /api/v1/targets/{name}/changes`. A down alert names the last change from
-  the 15 minutes before the failure, in the new `nearby_change` payload field
-  and as a line in Slack, Teams and PagerDuty. Recording starts on upgrade when
+  `GET /api/v1/targets/{name}/changes`. A down alert names the closest change from
+  the 15 minutes before the failure, or a node reported offline up to 2 minutes
+  after it started, in the new `nearby_change` payload field and as a line in
+  Slack, Teams and PagerDuty. Recording starts on upgrade when
   `collector.state_dir` is set, in `state_dir/monitors`, and keeps 30 days. See
   [Recorded changes](docs/reference/config.md#recorded-changes).
 

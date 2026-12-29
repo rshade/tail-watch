@@ -76,7 +76,7 @@ drops to a lower severity before the target recovers.
 | `path.derp_region` | string | derp paths | DERP region code. |
 | `path.latency_ms` | integer | when measured | Latency in milliseconds. |
 | `dependents` | array of strings | down, recovered; collector impairment | Targets suppressed behind this one, or held while the collector is impaired. Empty array when none. |
-| `nearby_change` | object | down, when something changed shortly before | The last change on the tailnet around the target. See [`nearby_change`](#nearby_change). |
+| `nearby_change` | object | down, when something changed near its start | The closest change on the tailnet around the target. See [`nearby_change`](#nearby_change). |
 | `duration_seconds` | integer | `target.recovered`; `collector.recovered` | Seconds from `since` to the recovery. |
 | `down_event_id` | string | recovered | The `id` of the `target.down` it resolves. |
 | `reason` | string | recovered, when set | `removed` when the target was deleted or edited while `DOWN`, rather than recovered. `escalated` when a higher-severity `target.down` replaced the incident. |
@@ -95,12 +95,18 @@ events, `error` is `LocalAPI unreachable` when the bus is down, otherwise
 
 ### `nearby_change`
 
-The change closest to `since`, from up to 15 minutes before it, on the target's
-own node or the subnet router it is or was behind. It happened near the failure
-and is not necessarily its cause. An event never waits for one, so a change that
-Tailscale reports after the alert is only on the
-[monitor page](../how-to/monitor-ui.md#look-at-one-monitor). Needs
-[`state_dir`](config.md#recorded-changes).
+The change closest to `since` on the target's own node or the subnet router it is
+or was behind. It happened near the failure and is not necessarily its cause.
+Needs [`state_dir`](config.md#recorded-changes). These changes count:
+
+- Any change from up to 15 minutes before `since`.
+- A node reported `offline` up to 2 minutes after `since`, unless it is back
+  online. `at` is then later than `since`. Tailscale can take from seconds to
+  many minutes to report a node offline, so a missing `nearby_change` does not
+  mean the node is online.
+
+An event never waits for a change. One that Tailscale reports after the alert is
+only on the [monitor page](../how-to/monitor-ui.md#look-at-one-monitor).
 
 | Field | Type | Present on | Meaning |
 | --- | --- | --- | --- |
@@ -119,6 +125,12 @@ tags in each direction:
 
 ```text
 Changed nearby: nyc-router stopped serving 10.20.0.0/16, 7s before
+```
+
+An offline report from after `since` reads:
+
+```text
+Changed nearby: nyc-nas went offline, reported 14s later
 ```
 
 ## Examples

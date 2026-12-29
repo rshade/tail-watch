@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -92,5 +93,16 @@ eq("exporter", ["refused", "timeout"].map((error) => list(null, {host: {error}})
 	out := runJS(t, jsProblems+src+cases+jsReport)
 	if strings.TrimSpace(string(out)) != "" {
 		t.Fatalf("detail block:\n%s", out)
+	}
+}
+
+// TestNearLimitsAgree keeps an alert and the monitor page on the same limits.
+func TestNearLimitsAgree(t *testing.T) {
+	t.Parallel()
+	src := jsBlock(t, "ui/detail.js", "const NEAR_BEFORE_MS", "// leadMs is")
+	out := runJS(t, src+"console.log(JSON.stringify([NEAR_BEFORE_MS, NEAR_AFTER_MS]));")
+	want := fmt.Sprintf("[%d,%d]", changesNearby.Milliseconds(), changesLate.Milliseconds())
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Errorf("the page has %s, the alert %s", got, want)
 	}
 }

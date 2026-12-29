@@ -62,8 +62,10 @@ stacked on it, and must be archived after it.
 
 ## Risks / Trade-offs
 
-- [The delay was measured once, at 14 s] → a longer one only means the line is missing, as
-  today. The live run measures it again, for a node and for a router.
+- [Tailscale often reports a dead node too late, or not for many minutes] → the line is
+  missing, as today, and the alert is not held up. The live run below named the node in 2
+  of 13 outages, so this helps some outages and must not be relied on. The payload
+  reference says so.
 - [A receiver may assume `at` is never later than `since`] → `nearby_change` is not in a
   release yet, and the payload reference will say so.
 - [The offline report is still queued when the event is built] → the line is missing, as
@@ -74,3 +76,31 @@ stacked on it, and must be archived after it.
 ## Migration Plan
 
 Nothing to migrate. Rolling back only drops the line for late reports.
+
+## Validation
+
+### Live run (2026-12-29)
+
+On the lab tailnet with `scripts/live-stack.sh`, `interval: 10s` and `fail_threshold: 3`.
+Alerts went out 23 to 26 s after the first failed check. Containers were stopped (`docker
+stop`), killed (`docker kill`) or, for the router once, taken down with `tailscale down`,
+which also ended its container. Delays are from the start of the failure.
+
+| Node | Outage | Reported offline | In the alert |
+| --- | --- | --- | --- |
+| `office-pi` | stopped | 8 s | yes |
+| `office-pi` | stopped | not within 198 s | no |
+| `office-pi` | killed, twice | not within 195 s | no |
+| `build-box` | killed | 39 s | no, sent at 26 s |
+| `build-box` | killed | 15 s | yes |
+| `build-box` | killed | not within 199 s | no |
+| `build-box` | stopped | 14 s, and online again in the same millisecond | no |
+| `nyc-router` | killed | not within 9 min | no |
+| `nyc-router` | stopped twice, killed once | not within 200 s | no |
+| `nyc-router` | `tailscale down` | not within 3.5 min | no |
+
+- The two alerts that named the node read as in the spec, and every alert went out on time.
+- For the killed router, `tailscale status` on the collector still said online after 9
+  minutes, so the report was missing and not lost by tail-watch. Why is not known.
+- A late router report was therefore never seen live. Only the unit tests cover it.
+- A node that is reported offline and online at once while it is down is not named (D4).

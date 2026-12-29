@@ -471,7 +471,7 @@ func changeWords(c changeEntry) string {
 		switch {
 		case c.Expires == "":
 			return "turned node key expiry off"
-		case c.Expires <= c.At.UTC().Format(time.DateOnly):
+		case c.Expired:
 			return "node key expired on " + c.Expires
 		}
 		return "node key now expires " + c.Expires

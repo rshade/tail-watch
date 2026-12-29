@@ -110,6 +110,7 @@ Tailscale reports after the alert is only on the
 | `kind` | string | all | `joined`, `left`, `online`, `offline`, `routes`, `tags`, `key` or `router`. |
 | `added`, `removed` | arrays of strings | `routes`, `tags` | The subnet routes or tags. An empty one is omitted. |
 | `expires` | string | `key` | The date the node key expires. Omitted when key expiry was turned off. |
+| `expired` | boolean | `key` | `true` when the key had already expired. |
 | `from`, `to` | string | `router` | The routers. `to` is omitted when the target is no longer behind one. |
 | `gap` | boolean | when true | Noticed after the collector reconnected, so it happened at `at` or earlier. |
 

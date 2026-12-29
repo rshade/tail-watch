@@ -28,7 +28,7 @@ func TestChangeEntryFields(t *testing.T) {
 	for field := range reflect.TypeFor[changeEntry]().Fields() {
 		got = append(got, strings.Split(field.Tag.Get("json"), ",")[0])
 	}
-	if want := "at node kind added removed expires from to gap"; strings.Join(got, " ") != want {
+	if want := "at node kind added removed expires expired from to gap"; strings.Join(got, " ") != want {
 		t.Fatalf("changes.jsonl fields %v, want %s: read what may be stored first", got, want)
 	}
 }
@@ -67,6 +67,10 @@ func TestDiffPeer(t *testing.T) {
 		{"tag", base, changePeer(func(p *peerInfo) { p.Tags = []string{"tag:a", "tag:c"} }),
 			`"kind":"tags","added":["tag:c"],"removed":["tag:b"]`},
 		{"key", base, changePeer(func(p *peerInfo) { p.KeyExpiry = p.KeyExpiry.AddDate(0, 0, 1) }), `"kind":"key","expires":"2027-06-28"`},
+		{"key later today", base, changePeer(func(p *peerInfo) { p.KeyExpiry = at.Add(30 * time.Minute) }), `"kind":"key","expires":"2026-12-29"`},
+		{"key expired now", base, changePeer(func(p *peerInfo) { p.KeyExpiry = at.Add(-time.Second) }),
+			`"kind":"key","expires":"2026-12-29","expired":true`},
+		{"key flag", base, changePeer(func(p *peerInfo) { p.Expired = true }), `"kind":"key","expires":"2027-06-27","expired":true`},
 		{"no expiry", base, changePeer(func(p *peerInfo) { p.KeyExpiry = time.Time{} }), `"kind":"key"`},
 		{"address", base, changePeer(func(p *peerInfo) { p.IPs = nil; p.HostName = "x" }), ``},
 	} {
@@ -361,6 +365,9 @@ func TestChangeNeverStoresANodeKey(t *testing.T) {
 	t.Parallel()
 	if got := newChange(changeOffline, time.Now(), "nodekey:0123456789abcdef").Node; strings.Contains(got, "nodekey") {
 		t.Errorf("stored %q", got)
+	}
+	if got := newChange(changeOffline, time.Now(), "").Node; got != "unnamed node" {
+		t.Errorf("a node without a name is stored as %q", got)
 	}
 }
 

@@ -250,7 +250,7 @@ function changeText(change) {
   if (kind === "router") return change.to ? `moved from router ${change.from} to ${change.to}` : `is no longer behind ${change.from}`;
   if (kind === "key") {
     if (!change.expires) return "turned node key expiry off";
-    return change.expires <= change.at.slice(0, 10) ? `node key expired on ${change.expires}` : `node key now expires ${change.expires}`;
+    return change.expired ? `node key expired on ${change.expires}` : `node key now expires ${change.expires}`;
   }
   return CHANGE_WORDS[kind] ?? kind;
 }

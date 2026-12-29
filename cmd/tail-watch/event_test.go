@@ -641,7 +641,10 @@ func changeWording() map[string]changeEntry {
 		"is no longer behind a":           word(changeRouter, func(e *changeEntry) { e.From = "a" }),
 		"turned node key expiry off":      word(changeKey, nil),
 		"node key now expires 2027-01-01": word(changeKey, func(e *changeEntry) { e.Expires = "2027-01-01" }),
-		"node key expired on 2026-06-01":  word(changeKey, func(e *changeEntry) { e.Expires = "2026-06-01" }),
+		"node key expired on 2026-06-01": word(changeKey, func(e *changeEntry) {
+			e.Expires, e.Expired = "2026-06-01", true
+		}),
+		"node key now expires 2026-06-01": word(changeKey, func(e *changeEntry) { e.Expires = "2026-06-01" }),
 		"later-kind":                      word("later-kind", nil),
 	}
 }

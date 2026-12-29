@@ -135,20 +135,31 @@ func (l *lineLog) readLocked(folder string) ([][]byte, error) {
 	var out [][]byte
 	path := filepath.Join(folder, l.file)
 	for _, name := range []string{path + lineLogOld, path} {
-		if err := l.regular(name); err != nil {
-			return nil, err
-		}
-		data, err := l.root.ReadFile(name)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+		lines, err := l.readFile(name)
 		if err != nil {
 			return nil, err
 		}
-		for line := range bytes.Lines(data) {
-			if line = bytes.TrimSpace(line); len(line) > 0 {
-				out = append(out, line)
-			}
+		out = append(out, lines...)
+	}
+	return out, nil
+}
+
+// readFile returns the lines of one file, or none when it is missing.
+func (l *lineLog) readFile(name string) ([][]byte, error) {
+	if err := l.regular(name); err != nil {
+		return nil, err
+	}
+	data, err := l.root.ReadFile(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out [][]byte
+	for line := range bytes.Lines(data) {
+		if line = bytes.TrimSpace(line); len(line) > 0 {
+			out = append(out, line)
 		}
 	}
 	return out, nil
@@ -184,36 +195,43 @@ func (l *lineLog) prune(keep func([]byte) bool) error {
 func (l *lineLog) pruneFolder(folder string, keep func([]byte) bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	lines, err := l.readLocked(folder)
-	if err != nil {
-		return err
-	}
-	kept := slices.DeleteFunc(slices.Clone(lines), func(line []byte) bool { return !keep(line) })
+	// Each file is rewritten in place, so neither outgrows its limit.
 	path := filepath.Join(folder, l.file)
-	switch {
-	case len(kept) == len(lines) && len(lines) > 0:
-		return nil
-	case len(kept) == 0:
-		for _, name := range []string{path + lineLogOld, path} {
-			if rmErr := l.root.Remove(name); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-				return rmErr
-			}
+	left := 0
+	for _, name := range []string{path + lineLogOld, path} {
+		n, err := l.pruneFile(name, keep)
+		if err != nil {
+			return err
 		}
+		left += n
+	}
+	if left == 0 {
 		// Remove refuses a folder that still holds another file.
 		_ = l.root.Remove(folder)
-		return nil
-	}
-	// The kept lines become the older half, so the next line starts a new file.
-	tmp := path + ".tmp"
-	_ = l.root.Remove(tmp)
-	if writeErr := l.root.WriteFile(tmp, append(bytes.Join(kept, []byte("\n")), '\n'), stateFileMode); writeErr != nil {
-		return writeErr
-	}
-	if renameErr := l.root.Rename(tmp, path+lineLogOld); renameErr != nil {
-		return renameErr
-	}
-	if rmErr := l.root.Remove(path); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-		return rmErr
 	}
 	return nil
+}
+
+// pruneFile returns how many lines are left. A file without any is removed.
+func (l *lineLog) pruneFile(name string, keep func([]byte) bool) (int, error) {
+	lines, err := l.readFile(name)
+	if err != nil {
+		return 0, err
+	}
+	kept := slices.DeleteFunc(slices.Clone(lines), func(line []byte) bool { return !keep(line) })
+	if len(kept) == 0 {
+		if rmErr := l.root.Remove(name); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
+			return 0, rmErr
+		}
+		return 0, nil
+	}
+	if len(kept) == len(lines) {
+		return len(kept), nil
+	}
+	tmp := name + ".tmp"
+	_ = l.root.Remove(tmp)
+	if writeErr := l.root.WriteFile(tmp, append(bytes.Join(kept, []byte("\n")), '\n'), stateFileMode); writeErr != nil {
+		return 0, writeErr
+	}
+	return len(kept), l.root.Rename(tmp, name)
 }

@@ -147,6 +147,16 @@ high or medium finding. Five smaller points were reproduced with a test, then fi
 - `state_dir` was created only when a sink was configured, so recording could fail without
   one. The change log now creates it too.
 
+### Code review (2026-12-29)
+
+A local codex review of the whole branch gave five findings. Four were reproduced with a
+test, then fixed: the daily prune joined both files into one that could pass the size limit;
+a delete cleared the changes after the name was free again; a key that expires later the
+same day read as expired, so an entry now carries `expired`; and a node without any name was
+stored with an empty one. The fifth, that an alert reads the files under the notifier's
+lock, is D6: that lock already covers the write of `notification-state.json` to the same
+disk.
+
 ### Live run (2026-12-29)
 
 On the lab tailnet with `scripts/live-stack.sh`:

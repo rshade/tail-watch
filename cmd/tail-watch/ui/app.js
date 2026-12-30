@@ -4,7 +4,7 @@ import {
   silencePayload,
 } from "./lib.js";
 import {
-  connectDetail, hideTip, monitorFromHash, monitorHash, paintDetail, paintSummary, refreshHistory,
+  connectDetail, formatMs, hideTip, monitorFromHash, monitorHash, paintDetail, paintSummary, refreshHistory,
 } from "./detail.js";
 
 const POLL_MS = 5000;
@@ -926,7 +926,7 @@ async function check() {
     showErrors(["Could not reach the collector."]);
   } else if (res.ok) {
     const lines = (res.data?.results ?? []).map((r) => r.ok
-      ? el("span", { class: "ok", text: `${r.check}: ok (${r.latency_ms} ms)` })
+      ? el("span", { class: "ok", text: `${r.check}: ok (${formatMs(r.latency_ms)})` })
       : el("span", { class: "failed", text: `${r.check}: failed (${r.error})` }));
     const result = $("#check-result");
     if (lines.length > 0) result.replaceChildren(...lines);

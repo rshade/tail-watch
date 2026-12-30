@@ -35,6 +35,9 @@
   are in the list and on the monitor's page.
 - The status page no longer runs a script from a public CDN, so its columns do
   not sort.
+- **Check** in the monitor form shows a reply faster than 1 ms in microseconds,
+  not as `0 ms`. `latency_ms` from `POST /api/v1/probe` now has a fraction.
+- The UI has a browser tab icon.
 
 ## 0.4.0 - 2026-12-21
 

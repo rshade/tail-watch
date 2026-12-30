@@ -646,6 +646,9 @@ func checkProbeResults(t *testing.T, body string, want []wantProbeResult) {
 		if w.err == "" && got.Error != "" {
 			t.Errorf("results[%d] error %q, want none", i, got.Error)
 		}
+		if w.ok && got.LatencyMS <= 0 {
+			t.Errorf("results[%d] latency %v ms, want a fraction for a fast reply", i, got.LatencyMS)
+		}
 		if w.err != "" && !strings.Contains(got.Error, w.err) {
 			t.Errorf("results[%d] error %q, want %q", i, got.Error, w.err)
 		}
@@ -1346,7 +1349,7 @@ func TestUIServedWithSameOriginPolicy(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(html, "<title>tail-watch monitors</title>") {
 		t.Fatalf("index: %d", resp.StatusCode)
 	}
-	for _, path := range []string{"/ui/", "/ui/app.js", "/ui/lib.js", "/ui/detail.js", "/ui/style.css"} {
+	for _, path := range []string{"/ui/", "/ui/app.js", "/ui/lib.js", "/ui/detail.js", "/ui/style.css", "/ui/icon.svg"} {
 		r, _ := fetch(path)
 		csp := r.Header.Get("Content-Security-Policy")
 		if r.StatusCode != http.StatusOK || !strings.Contains(csp, "default-src 'self'") {

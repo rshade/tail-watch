@@ -249,8 +249,13 @@ func latencyMS(run historyRun) *float64 {
 	if !run.ok {
 		return nil
 	}
-	ms := float64(run.latency.Microseconds()) / float64(time.Millisecond/time.Microsecond)
+	ms := milliseconds(run.latency)
 	return &ms
+}
+
+// milliseconds keeps the fraction, to a microsecond.
+func milliseconds(d time.Duration) float64 {
+	return float64(d.Microseconds()) / float64(time.Millisecond/time.Microsecond)
 }
 
 // summary covers every monitor with a run in the window.

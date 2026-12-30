@@ -481,10 +481,10 @@ const probeCallCap = 15 * time.Second
 // probeResult is what one run of a check reported, exactly as the prober
 // would see it.
 type probeResult struct {
-	Check     string `json:"check"`
-	OK        bool   `json:"ok"`
-	LatencyMS int64  `json:"latency_ms"`
-	Error     string `json:"error,omitempty"`
+	Check     string  `json:"check"`
+	OK        bool    `json:"ok"`
+	LatencyMS float64 `json:"latency_ms"`
+	Error     string  `json:"error,omitempty"`
 }
 
 // probeView is the body of POST /api/v1/probe.
@@ -523,7 +523,7 @@ func (m *monitorManager) probe(ctx context.Context, def dynamicTarget) ([]probeR
 			if latency <= 0 {
 				latency = m.clock.Since(res.Start)
 			}
-			r := probeResult{Check: res.Check, OK: res.Err == nil, LatencyMS: latency.Milliseconds(), Error: ""}
+			r := probeResult{Check: res.Check, OK: res.Err == nil, LatencyMS: milliseconds(latency), Error: ""}
 			if res.Err != nil {
 				r.Error = res.Err.Error()
 			}

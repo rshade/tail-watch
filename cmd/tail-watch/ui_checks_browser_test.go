@@ -544,7 +544,7 @@ func TestUIBrowserProbeGateEditIsGated(t *testing.T) {
 func TestUIBrowserCheckShowsProbeResults(t *testing.T) {
 	t.Parallel()
 	page := uiPage(t, uiPeers())
-	probe := `[{"check":"icmp","ok":true,"latency_ms":12},` +
+	probe := `[{"check":"icmp","ok":true,"latency_ms":0.448},` +
 		`{"check":"tcp:443","ok":false,"latency_ms":3,"error":"connection refused"}]`
 	stubProbe(t, page, &probe)
 	startAdd(t, page, "lab-nas", "10.0.0.9")
@@ -563,7 +563,7 @@ func TestUIBrowserCheckShowsProbeResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "icmp: ok (12 ms)") {
+	if !strings.Contains(text, "icmp: ok (448 µs)") {
 		t.Errorf("passing check missing its latency: %q", text)
 	}
 	if !strings.Contains(text, "tcp:443: failed (connection refused)") {

@@ -100,3 +100,18 @@ func TestAuthorizationLeavesOpenEndpoints(t *testing.T) {
 		t.Fatalf("targets: %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestUIIcon(t *testing.T) {
+	t.Parallel()
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		uiHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		return rec
+	}
+	if page := get("/ui/").Body.String(); !strings.Contains(page, `rel="icon" type="image/svg+xml" href="icon.svg"`) {
+		t.Error("the page does not link its icon")
+	}
+	if icon := get("/ui/icon.svg"); icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Errorf("icon: %d %q", icon.Code, icon.Header().Get("Content-Type"))
+	}
+}

@@ -195,9 +195,9 @@ Served on the listen address by the collector, not under `--once`.
 `POST /api/v1/probe` takes the same body as `POST /api/v1/targets`. An invalid
 definition gets `422` with an `errors` list and runs no check. A valid one gets
 `200` with `{"results": [...]}`, one entry per check in definition order, each
-carrying `check`, `ok`, `latency_ms` and, for a failed check, `error`. A failing
-check is data, not an error of the call. Each check is bounded by the
-definition's `timeout`, and the whole call by 15 seconds.
+carrying `check`, `ok`, `latency_ms` (with a fraction, such as `0.448`) and, for
+a failed check, `error`. A failing check is data, not an error of the call. Each
+check is bounded by the definition's `timeout`, and the whole call by 15 seconds.
 
 `GET /api/v1/peers` answers `{"seeded": bool, "peers": [...]}`. Each peer
 carries `name` (MagicDNS short name, else host name), `dns_name`,

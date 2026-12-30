@@ -602,4 +602,4 @@ function connectDetail(actions) {
   page.actions = actions;
 }
 
-export { connectDetail, hideTip, monitorFromHash, monitorHash, paintDetail, paintSummary, refreshHistory };
+export { connectDetail, formatMs, hideTip, monitorFromHash, monitorHash, paintDetail, paintSummary, refreshHistory };

@@ -756,7 +756,9 @@ func TestNearbyText(t *testing.T) {
 		want  string
 	}{
 		{time.Millisecond, false, "reported just after"},
-		{1400 * time.Millisecond, false, "reported just after"},
+		{1999 * time.Millisecond, false, "reported just after"},
+		{2 * time.Second, false, "reported 2s later"},
+		{-1999 * time.Millisecond, false, "just before"},
 		{14 * time.Second, false, "reported 14s later"},
 		{14 * time.Second, true, "reported 14s later"},
 		{changesLate, false, "reported 2m later"},
@@ -770,10 +772,7 @@ func TestNearbyText(t *testing.T) {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
-	down.NearbyChange = sampleNearby(since.Add(300 * time.Millisecond))
-	if got := nearbyText(down); !strings.HasSuffix(got, ", just before") {
-		t.Errorf("a start stored in whole seconds: %q", got)
-	}
+	down.NearbyChange = sampleNearby(since)
 	down.NearbyChange.Removed = []string{"a", "b", "c", "d", "e"}
 	if got := nearbyText(down); !strings.Contains(got, "stopped serving a, b, c and 2 more, ") {
 		t.Errorf("five routes: %q", got)

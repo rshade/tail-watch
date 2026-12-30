@@ -150,6 +150,47 @@ func TestNearbyChangeSurvivesARestart(t *testing.T) {
 	t.Error("the queued alert was not sent")
 }
 
+// TestNearbyTextSurvivesARestart covers a failure that starts partway through a
+// second: a queued alert reads the same after a restart.
+func TestNearbyTextSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	for _, after := range []time.Duration{-500 * time.Millisecond, 1400 * time.Millisecond, 14 * time.Second} {
+		t.Run(after.String(), func(t *testing.T) {
+			t.Parallel()
+			sinks := []SinkConfig{testSink("a")}
+			sinks[0].Queue = queueDisk
+			opts := harnessOpts{
+				sinks: sinks, stateDir: filepath.Join(t.TempDir(), "state"),
+				tags: nil, intake: 0, scripts: nil, clock: nil,
+			}
+			queuedText := func(h *notifyHarness) string {
+				h.n.mu.Lock()
+				defer h.n.mu.Unlock()
+				items := h.n.b.queues["a"].items
+				if len(items) != 1 {
+					t.Fatalf("%d queued events, want 1", len(items))
+				}
+				return nearbyText(items[0].Event)
+			}
+			h := newHarness(t, opts)
+			h.n.nameChanges(func(_ string, start time.Time) *changeView {
+				offline := newChange(changeOffline, start.Add(after), "nyc-nas")
+				return &changeView{changeEntry: offline, Monitor: "nyc-nas"}
+			})
+			down := downTransition(1, h.clock.Now())
+			down.Since = down.Since.Truncate(time.Second).Add(800 * time.Millisecond)
+			h.n.mu.Lock()
+			h.n.openDownLocked(down)
+			h.n.commitLocked()
+			h.n.mu.Unlock()
+			want := queuedText(h)
+			if got := queuedText(newHarness(t, opts)); want == "" || got != want {
+				t.Errorf("after a restart %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // TestAlertWithoutAReadableLog covers a change log that cannot be read: the
 // alert goes out without the line.
 func TestAlertWithoutAReadableLog(t *testing.T) {

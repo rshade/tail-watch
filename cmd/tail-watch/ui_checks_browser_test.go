@@ -427,7 +427,8 @@ func TestUIBrowserProbeGateSavesOnPass(t *testing.T) {
 	page := uiPage(t, uiPeers())
 	var consoleErrs []string
 	page.OnConsole(func(m playwright.ConsoleMessage) {
-		if m.Type() == "error" {
+		// The routing preview may run before the form has a check, which is a 422.
+		if m.Type() == "error" && !strings.HasSuffix(m.Location().URL, "/api/v1/route-preview") {
 			consoleErrs = append(consoleErrs, m.Text())
 		}
 	})
